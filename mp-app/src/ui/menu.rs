@@ -21,7 +21,7 @@ pub fn show_menu(ui: &mut Ui, screen: &mut Screen, state: &mut crate::state::App
     // rezerwacja na rząd Kalkulatory/Losowania/MultiPairs..., KONIEC i odstępy
     let reserve = 110.0;
     let btn_w = ((avail.x - 4.0 * gap - 4.0).max(240.0)) / 5.0;
-    let btn_h = (((avail.y - reserve).max(140.0)) / 5.0).min(64.0).max(24.0);
+    let btn_h = ((avail.y - reserve).max(140.0)) / 5.0;
 
     let btn_fill = Color32::from_rgb(45, 45, 45);
     for row in 0..5 {
