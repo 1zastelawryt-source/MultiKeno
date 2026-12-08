@@ -138,6 +138,8 @@ pub enum SetCriterion {
     Count,
     MaxGap,
     CurrentGap,
+    /// max przerwa - bieżąca przerwa (jak w oryginale)
+    MaxGapMinusCurrent,
     MaxSeries,
     LastSeen,
     FirstNum,
@@ -370,6 +372,7 @@ pub fn sort_results(v: &mut [SetStats], p: &RankParams) {
             SetCriterion::Count => s.count as i64,
             SetCriterion::MaxGap => s.max_gap as i64,
             SetCriterion::CurrentGap => s.current_gap as i64,
+            SetCriterion::MaxGapMinusCurrent => s.max_gap as i64 - s.current_gap as i64,
             SetCriterion::MaxSeries => s.max_series as i64,
             SetCriterion::LastSeen => s.last_seen.unwrap_or(u32::MAX) as i64,
             SetCriterion::FirstNum => s.nums.first().copied().unwrap_or(0) as i64,

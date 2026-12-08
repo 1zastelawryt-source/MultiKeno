@@ -44,7 +44,7 @@ pub fn show(ui: &mut Ui, n: u8, state: &mut AppState, a: &mut AnalysisUI, screen
         5 => a05(ui, a, &mut compute),
         6 => a06(ui, a, &mut compute),
         7 | 8 => a07_08(ui, a, &mut compute, n),
-        9 => a09(ui, a, &mut compute),
+        9 => a09(ui, a, &mut compute, state),
         10 => a10(ui, a, &mut compute),
         11 => a11(ui, a, &mut compute),
         12 => a12(ui, a, &mut compute),
@@ -74,6 +74,11 @@ pub fn show(ui: &mut Ui, n: u8, state: &mut AppState, a: &mut AnalysisUI, screen
         ui.add_space(10.0);
         ui.spinner();
         ui.label("Obliczanie (wszystkie rdzenie CPU)...");
+    }
+
+    // przeskok do innej analizy (przyciski „Analiza 01/02/03” w wynikach 06–08)
+    if let Some(j) = a.jump.take() {
+        *screen = crate::Screen::Analiza(j);
     }
 }
 
@@ -205,42 +210,137 @@ fn a05(ui: &mut Ui, a: &mut AnalysisUI, compute: &mut bool) {
 }
 
 fn a06(ui: &mut Ui, a: &mut AnalysisUI, compute: &mut bool) {
-    ui.label("Ranking liczb wg kryterium + TESTER własnego zestawu.");
+    ui.label("Sortowanie pojedynczych liczb:");
     ui.horizontal(|ui| {
-        ui.label("Kryterium:");
-        crit_combo(ui, a, &["wystąpienia", "max przerwa", "śr. przerwa", "aktualna przerwa", "max seria", "ostatnie wystąpienie"]);
-        ui.checkbox(&mut a.desc, "malejąco");
+        ui.label("Ilość oczekiwanych wyników:");
+        ui.text_edit_singleline(&mut a.e3);
     });
-    nums_field(ui, a, "TESTER — zestaw liczb (opcjonalnie):");
-    if range_bar(ui, a, "Oblicz") {
+    ui.horizontal(|ui| {
+        ui.label("Wybierz rodzaj sortowania:");
+        crit_combo(ui, a, &["Ilość wystąpień", "Max przerwa", "Bieżąca przerwa", "Max przerwa - bieżąca", "Max seria wystąpień"]);
+        ui.selectable_value(&mut a.desc, true, "Malejąco");
+        ui.selectable_value(&mut a.desc, false, "Rosnąco");
+    });
+    ui.label("Znajdź o zadanych kryteriach:");
+    ui.horizontal(|ui| {
+        ui.label("wystąpień od:");
+        ui.text_edit_singleline(&mut a.f1);
+        ui.label("do:");
+        ui.text_edit_singleline(&mut a.f2);
+        ui.label("  bieżąca przerwa od:");
+        ui.text_edit_singleline(&mut a.f3);
+        ui.label("do:");
+        ui.text_edit_singleline(&mut a.f4);
+    });
+    if range_bar(ui, a, "Sortuj") {
         *compute = true;
     }
 }
 
 fn a07_08(ui: &mut Ui, a: &mut AnalysisUI, compute: &mut bool, n: u8) {
-    ui.label(format!("Ranking {} wg liczby wspólnych wystąpień (kryteria: wystąpienia, seria, przerwa).", if n == 7 { "par" } else { "trójek" }));
+    ui.label(format!("Sortowanie {} liczb:", if n == 7 { "par" } else { "trójek" }));
     ui.horizontal(|ui| {
-        ui.label("Kryterium:");
-        crit_combo(ui, a, &["wystąpienia", "max seria", "aktualna przerwa"]);
-        ui.checkbox(&mut a.desc, "malejąco");
-        ui.label("Min. wystąpień:");
-        ui.text_edit_singleline(&mut a.e1);
-        ui.label("Limit wyników:");
+        ui.label("Ilość oczekiwanych wyników:");
         ui.text_edit_singleline(&mut a.e3);
+        ui.label("Wybierz rodzaj sortowania:");
+        crit_combo(ui, a, &["Ilość wystąpień", "Max przerwa", "Bieżąca przerwa", "Max przerwa - bieżąca", "Max seria wystąpień"]);
+        ui.selectable_value(&mut a.desc, true, "Malejąco");
+        ui.selectable_value(&mut a.desc, false, "Rosnąco");
     });
-    ui.label("Analiza na wszystkich liczbach (puste) lub własnym zbiorze:");
-    ui.text_edit_singleline(&mut a.nums);
-    if range_bar(ui, a, "Oblicz") {
+    ui.label("Znajdź o zadanych kryteriach:");
+    ui.horizontal(|ui| {
+        ui.label("wystąpień od:");
+        ui.text_edit_singleline(&mut a.f1);
+        ui.label("do:");
+        ui.text_edit_singleline(&mut a.f2);
+        ui.label("  bieżąca przerwa od:");
+        ui.text_edit_singleline(&mut a.f3);
+        ui.label("do:");
+        ui.text_edit_singleline(&mut a.f4);
+    });
+    ui.horizontal(|ui| {
+        ui.label("Analizuj na:");
+        let modes = ["wszystkich liczbach", "zestawie liczb własnych", "tylko liczbach sąsiednich"];
+        egui::ComboBox::from_id_salt("tryb_analizy")
+            .selected_text(modes[a.mode % 3])
+            .show_ui(ui, |ui| {
+                for (i, m) in modes.iter().enumerate() {
+                    ui.selectable_value(&mut a.mode, i, *m);
+                }
+            });
+        if a.mode % 3 == 1 {
+            ui.label("Liczby własne:");
+            ui.text_edit_singleline(&mut a.nums);
+        }
+    });
+    if range_bar(ui, a, "Sortuj") {
         *compute = true;
     }
 }
 
-fn a09(ui: &mut Ui, a: &mut AnalysisUI, compute: &mut bool) {
+fn a09(ui: &mut Ui, a: &mut AnalysisUI, compute: &mut bool, state: &mut AppState) {
     ui.label("Skuteczność 16 piątek (system 3-skreśleniowy) — po jednej piątce na linii:");
     ui.add(egui::TextEdit::multiline(&mut a.text).desired_rows(5).desired_width(600.0));
+    ui.horizontal(|ui| {
+        ui.label("Szukaj pomiędzy:");
+        ui.text_edit_singleline(&mut a.e1);
+        ui.label("-");
+        ui.text_edit_singleline(&mut a.e2);
+        ui.label("trafień");
+        if ui.button("Wczytaj zestawy...").clicked() {
+            if let Some(p) = rfd::FileDialog::new().add_filter("Pliki tekstowe", &["txt", "csv"]).pick_file() {
+                match std::fs::read_to_string(&p) {
+                    Ok(t) => a.text = t,
+                    Err(e) => state.status = format!("Błąd odczytu: {}", e),
+                }
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        if ui.button("Proponowane liczby do skreślenia").clicked() {
+            a.prop = worst_numbers(&*state, a, 3);
+        }
+        if ui.button("LOSOWY").clicked() {
+            let max = state.store().config().max_num;
+            let mut rng = std::collections::hash_map::RandomState::new();
+            let _ = &mut rng;
+            use std::time::{SystemTime, UNIX_EPOCH};
+            let seed = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos() as u64 ^ (std::process::id() as u64);
+            let mut x = seed | 1;
+            let mut picked = std::collections::HashSet::new();
+            while picked.len() < 3 {
+                x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+                picked.insert((x % max as u64) as u8 + 1);
+            }
+            let mut v: Vec<u8> = picked.into_iter().collect();
+            v.sort();
+            a.prop = v;
+        }
+        if !a.prop.is_empty() {
+            ui.label(format!("Proponowane liczby do skreślenia: {}", a.prop.iter().map(|n| format!("{:02}", n)).collect::<Vec<_>>().join(", ")));
+        }
+    });
     if range_bar(ui, a, "Testuj") {
         *compute = true;
     }
+}
+
+fn worst_numbers(state: &AppState, a: &AnalysisUI, k: usize) -> Vec<u8> {
+    let (from, to) = range_of(state, a);
+    let draws = state.store().range(from, to);
+    let max = state.store().config().max_num;
+    let mut cnt = vec![0u32; max as usize + 1];
+    for d in draws {
+        for &n in &d.numbers {
+            cnt[n as usize] += 1;
+        }
+    }
+    let mut idx: Vec<u8> = (1..=max).collect();
+    idx.sort_by_key(|&n| (cnt[n as usize], n));
+    idx.truncate(k);
+    let mut v = idx;
+    v.sort();
+    v
 }
 
 fn a10(ui: &mut Ui, a: &mut AnalysisUI, compute: &mut bool) {
@@ -449,6 +549,11 @@ fn run_analysis(n: u8, state: &AppState, a: &mut AnalysisUI) {
     let e3: String = a.e3.clone();
     let crit = a.crit;
     let desc = a.desc;
+    let mode = a.mode;
+    let f1 = a.f1.clone();
+    let f2 = a.f2.clone();
+    let f3 = a.f3.clone();
+    let f4 = a.f4.clone();
 
     let job = move || -> R {
         let draws: Vec<mp_core::Draw> = store.range(from, to).to_vec();
@@ -514,31 +619,70 @@ fn run_analysis(n: u8, state: &AppState, a: &mut AnalysisUI) {
                 }
                 R::Map(sampled, sums, highlight, max_num)
             }
-            6 => R::Numbers(mp_core::analyze::singles::analyze_numbers(&draws, max_num, num_crit(crit), dir_of(desc)), draws.len() as u32),
+            6 => {
+                let rows = mp_core::analyze::singles::analyze_numbers(&draws, max_num, num_crit(crit), dir_of(desc));
+                let f1v: u32 = f1.trim().parse().unwrap_or(0);
+                let f2v: u32 = f2.trim().parse().unwrap_or(u32::MAX);
+                let f3v: u32 = f3.trim().parse().unwrap_or(0);
+                let f4v: u32 = f4.trim().parse().unwrap_or(u32::MAX);
+                let n_exp: usize = e3.trim().parse().unwrap_or(10).clamp(1, 5000);
+                let mut rows: Vec<_> = rows.into_iter().filter(|r| r.stats.count >= f1v && r.stats.count <= f2v && r.stats.current_gap >= f3v && r.stats.current_gap <= f4v).collect();
+                rows.truncate(n_exp);
+                let n_rows = rows.len() as u32;
+                // trafione = liczby z top-N, które pojawiły się w następnym losowaniu po zakresie
+                let mut hits = 0u32;
+                if let Some(nd) = next_draw(&store, to) {
+                    for r in &rows {
+                        if nd.mask & (1u128 << (r.number - 1)) != 0 { hits += 1; }
+                    }
+                }
+                let info = next_draw(&store, to).map(|d| (d.no, d.date.clone()));
+                R::RankNumbers(rows, hits, n_rows, info)
+            }
             7 | 8 => {
                 let size = if n == 7 { 2 } else { 3 };
-                let universe = if nums.is_empty() { (1..=max_num).collect() } else { nums.clone() };
-                let min_count: u32 = e1.trim().parse().unwrap_or(1);
-                let limit: usize = e3.trim().parse().unwrap_or(500);
+                let universe: Vec<u8> = if mode % 3 == 1 { nums.clone() } else { (1..=max_num).collect() };
+                let limit: usize = e3.trim().parse().unwrap_or(50).clamp(1, 5000);
                 let p = mp_core::analyze::combos::RankParams {
                     universe,
                     size,
-                    criterion: set_crit(crit),
+                    criterion: set_crit5(crit),
                     descending: desc,
-                    min_count,
+                    min_count: 1,
                     limit,
                 };
                 let mut r = mp_core::analyze::combos::rank_sets(&draws, &p);
-                let nn = r.len().min(200);
-                mp_core::analyze::combos::refine_max_gaps(&draws, &mut r[..nn]);
-                R::Ranking(r)
+                let f1v: u32 = f1.trim().parse().unwrap_or(0);
+                let f2v: u32 = f2.trim().parse().unwrap_or(u32::MAX);
+                let f3v: u32 = f3.trim().parse().unwrap_or(0);
+                let f4v: u32 = f4.trim().parse().unwrap_or(u32::MAX);
+                r.retain(|s| s.count >= f1v && s.count <= f2v && s.current_gap >= f3v && s.current_gap <= f4v);
+                if mode % 3 == 2 {
+                    // tylko liczby sąsiednie: zestawy z liczb kolejnych (np. 12,13)
+                    r.retain(|s| s.nums.windows(2).any(|w| w[1] == w[0] + 1));
+                }
+                r.truncate(limit);
+                // rozkład trafień top-N zestawów w następnym losowaniu po zakresie
+                let mut hist = vec![0u32; size + 1];
+                let info = next_draw(&store, to).map(|d| {
+                    for s in &r {
+                        let h = d.hits(mp_core::model::mask_of(&s.nums)).min(size as u32);
+                        hist[h as usize] += 1;
+                    }
+                    (d.no, d.date.clone())
+                });
+                R::RankHits(r, hist, info)
             }
             9 => {
                 let sets = mp_core::analyze::sets::parse_sets(&text);
                 if sets.is_empty() {
                     R::Text("Podaj zestawy piątek (jeden na linię).".into())
                 } else {
-                    R::Sys3(mp_core::analyze::sets::system3(&draws, &sets))
+                    let from_h: u32 = e1.trim().parse().unwrap_or(3).min(5);
+                    let to_h: u32 = e2.trim().parse().unwrap_or(5).min(5);
+                    let mut res = mp_core::analyze::sets::system3(&draws, &sets);
+                    res.good_draws.retain(|(_, best)| *best >= from_h.min(to_h) && *best <= from_h.max(to_h));
+                    R::Sys3(res)
                 }
             }
             10 => R::Tens(mp_core::analyze::sets::tens_and_certs(&draws, &nums, max_num, 0)),
@@ -677,15 +821,30 @@ fn run_analysis(n: u8, state: &AppState, a: &mut AnalysisUI) {
     a.run(job);
 }
 
+/// 5 kryteriów sortowania jak w oryginale (analizy 06–08)
 fn num_crit(crit: usize) -> mp_core::analyze::singles::NumberCriterion {
-    match crit % 6 {
+    match crit % 5 {
         0 => mp_core::analyze::singles::NumberCriterion::Occurrences,
         1 => mp_core::analyze::singles::NumberCriterion::MaxGap,
-        2 => mp_core::analyze::singles::NumberCriterion::AvgGap,
-        3 => mp_core::analyze::singles::NumberCriterion::CurrentGap,
-        4 => mp_core::analyze::singles::NumberCriterion::MaxSeries,
-        _ => mp_core::analyze::singles::NumberCriterion::LastSeen,
+        2 => mp_core::analyze::singles::NumberCriterion::CurrentGap,
+        3 => mp_core::analyze::singles::NumberCriterion::MaxGapMinusCurrent,
+        _ => mp_core::analyze::singles::NumberCriterion::MaxSeries,
     }
+}
+
+fn set_crit5(crit: usize) -> mp_core::analyze::combos::SetCriterion {
+    match crit % 5 {
+        0 => mp_core::analyze::combos::SetCriterion::Count,
+        1 => mp_core::analyze::combos::SetCriterion::MaxGap,
+        2 => mp_core::analyze::combos::SetCriterion::CurrentGap,
+        3 => mp_core::analyze::combos::SetCriterion::MaxGapMinusCurrent,
+        _ => mp_core::analyze::combos::SetCriterion::MaxSeries,
+    }
+}
+
+/// Pierwsze losowanie o numerze > to (do statystyk „Trafionych ... w następnym losowaniu").
+fn next_draw(store: &mp_core::DrawStore, to: u32) -> Option<mp_core::Draw> {
+    store.draws.iter().find(|d| d.no > to).cloned()
 }
 
 fn dir_of(desc: bool) -> mp_core::analyze::common::SortDir {
@@ -931,6 +1090,88 @@ fn render_result(ui: &mut Ui, res: &R, a: &mut AnalysisUI) {
                         ui.strong(RichText::new(format!("{}", sums[n as usize])).size(9.0));
                     }
                     ui.end_row();
+                });
+            });
+        }
+        R::RankNumbers(rows, hits, total, info) => {
+            ui.horizontal(|ui| {
+                match info {
+                    Some((no, date)) => { ui.label(format!("Trafionych: {} z {} = {:.2}% (w losowaniu nr {} z dnia {})", hits, total, if *total > 0 { *hits as f64 / *total as f64 * 100.0 } else { 0.0 }, no, date)); }
+                    None => { ui.label(format!("Trafionych: {} z {} = {:.2}% (brak następnego losowania po zakresie)", hits, total, if *total > 0 { *hits as f64 / *total as f64 * 100.0 } else { 0.0 })); }
+                }
+                if ui.button("Analiza 01").clicked() {
+                    a.jump = Some(1);
+                }
+            });
+            scroll(ui, |ui| {
+                egui::Grid::new("t06").striped(true).show(ui, |ui| {
+                    ui.strong("Pozycja");
+                    ui.strong("Liczba");
+                    ui.strong("Ilość");
+                    ui.strong("Max przerwa");
+                    ui.strong("Bieżąca");
+                    ui.strong("Max seria");
+                    ui.end_row();
+                    for (i, r) in rows.iter().enumerate() {
+                        ui.monospace(format!("{}", i + 1));
+                        ui.monospace(format!("{:02}", r.number));
+                        ui.monospace(format!("{}", r.stats.count));
+                        ui.monospace(format!("{}", r.stats.max_gap));
+                        ui.monospace(format!("{}", r.stats.current_gap));
+                        ui.monospace(format!("{}", r.stats.max_series));
+                        ui.end_row();
+                    }
+                });
+            });
+        }
+        R::RankHits(rows, hist, info) => {
+            let size = hist.len().saturating_sub(1);
+            ui.horizontal(|ui| {
+                match info {
+                    Some((no, date)) => {
+                        for k in 1..=size.min(3) {
+                            ui.label(format!("Trafionych {}/{}: {} = {:.2}%", k, size, hist[k], if !rows.is_empty() { hist[k] as f64 / rows.len() as f64 * 100.0 } else { 0.0 }));
+                        }
+                        ui.label(format!("(losowanie nr {} z dnia {})", no, date));
+                    }
+                    None => { ui.label("Brak następnego losowania po zakresie — statystyki trafień niedostępne."); }
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Zapisz zestawy").clicked() {
+                    if let Some(path) = rfd::FileDialog::new().set_file_name("zestawy.txt").save_file() {
+                        let txt: String = rows.iter().map(|s| s.nums.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join("\n");
+                        if let Err(e) = std::fs::write(&path, txt) {
+                            a.text = format!("Błąd zapisu: {}", e);
+                        }
+                    }
+                }
+                let target: u8 = if size >= 3 { 3 } else { 2 };
+                if ui.button(format!("Analiza {:02}", target)).clicked() {
+                    a.jump = Some(target);
+                }
+            });
+            scroll(ui, |ui| {
+                egui::Grid::new("t078").striped(true).show(ui, |ui| {
+                    ui.strong("Pozycja");
+                    if size >= 3 { ui.strong("Liczba 1"); ui.strong("Liczba 2"); ui.strong("Liczba 3"); }
+                    else { ui.strong("Liczba 1"); ui.strong("Liczba 2"); }
+                    ui.strong("Ilość");
+                    ui.strong("Max przerwa");
+                    ui.strong("Bieżąca");
+                    ui.strong("Max seria");
+                    ui.end_row();
+                    for (i, r) in rows.iter().enumerate() {
+                        ui.monospace(format!("{}", i + 1));
+                        for n in &r.nums {
+                            ui.monospace(format!("{:02}", n));
+                        }
+                        ui.monospace(format!("{}", r.count));
+                        ui.monospace(format!("{}", r.max_gap));
+                        ui.monospace(format!("{}", r.current_gap));
+                        ui.monospace(format!("{}", r.max_series));
+                        ui.end_row();
+                    }
                 });
             });
         }
@@ -1197,6 +1438,35 @@ fn format_result_text(res: &R) -> String {
             o.push_str("\nRozkład 2 (Trafień;Losowań):\n");
             for (h, c) in hist.iter().enumerate() {
                 o.push_str(&format!("{};{}\n", h, c));
+            }
+        }
+        R::RankNumbers(rows, hits, total, info) => {
+            match info {
+                Some((no, date)) => o.push_str(&format!("Trafionych: {} z {} = {:.2}% (losowanie nr {} z {})\n", hits, total, if *total > 0 { *hits as f64 / *total as f64 * 100.0 } else { 0.0 }, no, date)),
+                None => o.push_str(&format!("Trafionych: {} z {}\n", hits, total)),
+            }
+            o.push_str("Pozycja;Liczba;Ilość;MaxPrzerwa;Bieżąca;MaxSeria\n");
+            for (i, r) in rows.iter().enumerate() {
+                o.push_str(&format!("{};{:02};{};{};{};{}\n", i + 1, r.number, r.stats.count, r.stats.max_gap, r.stats.current_gap, r.stats.max_series));
+            }
+        }
+        R::RankHits(rows, hist, info) => {
+            let size = hist.len().saturating_sub(1);
+            match info {
+                Some((no, date)) => {
+                    for k in 1..=size.min(3) {
+                        o.push_str(&format!("Trafionych {}/{}: {} = {:.2}%\n", k, size, hist[k], if !rows.is_empty() { hist[k] as f64 / rows.len() as f64 * 100.0 } else { 0.0 }));
+                    }
+                    o.push_str(&format!("(losowanie nr {} z {})\n", no, date));
+                }
+                None => o.push_str("Brak następnego losowania po zakresie.\n"),
+            }
+            o.push_str("Pozycja;Zestaw;Ilość;MaxPrzerwa;Bieżąca;MaxSeria\n");
+            for (i, r) in rows.iter().enumerate() {
+                o.push_str(&format!("{};{};{};{};{};{}\n",
+                    i + 1,
+                    r.nums.iter().map(|n| format!("{:02}", n)).collect::<Vec<_>>().join(","),
+                    r.count, r.max_gap, r.current_gap, r.max_series));
             }
         }
         R::Ranking(rows) => {

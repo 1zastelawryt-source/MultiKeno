@@ -98,7 +98,7 @@ impl eframe::App for App {
                 if self.aui.has_job() {
                     ui.spinner();
                 }
-                ui.label(egui::RichText::new(format!("v1.7  {}", self.state.status)).small().color(egui::Color32::from_gray(160)));
+                ui.label(egui::RichText::new(format!("v1.8  {}", self.state.status)).small().color(egui::Color32::from_gray(160)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
                         egui::RichText::new(format!("MultiPairs @ {} ({}/{})", self.state.game.label(),
@@ -167,7 +167,7 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([900.0, 500.0])
             .with_min_inner_size([640.0, 420.0])
-            .with_title("MultiPairs v1.7"),
+            .with_title("MultiPairs v1.8"),
         ..Default::default()
     };
     eframe::run_native("MultiPairs", opts, Box::new(|cc| {

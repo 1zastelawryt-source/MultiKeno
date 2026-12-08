@@ -23,6 +23,11 @@ pub enum R {
     Occur(SetStats, Vec<(u32, String, u32)>, Vec<u32>),
     Similar(Vec<SimilarDraw>, Vec<u32>),
     Ranking(Vec<SetStats>),
+    /// Ranking z rozkładem trafień w następnym losowaniu (07/08):
+    /// (wiersze, histogram trafień 0..=k, info o losowaniu następnym)
+    RankHits(Vec<SetStats>, Vec<u32>, Option<(u32, String)>),
+    /// Ranking pojedynczych liczb (06): (wiersze, trafione w następnym losowaniu, N, info o losowaniu)
+    RankNumbers(Vec<NumberRow>, u32, u32, Option<(u32, String)>),
     Sys3(Sys3Result),
     Tens(TensResult),
     SetTest(SetTestResult),
@@ -56,6 +61,17 @@ pub struct AnalysisUI {
     pub view: usize,
     /// wybrana liczba (drilldown w analizie 01)
     pub picked: Option<u8>,
+    /// filtry "znajdź o zadanych kryteriach" (min/max wystąpień, max przerwa, bieżąca przerwa)
+    pub f1: String,
+    pub f2: String,
+    pub f3: String,
+    pub f4: String,
+    /// przeskok do innej analizy (np. Analiza 01 z Analizy 06)
+    pub jump: Option<u8>,
+    /// tryb analizy: 0 = wszystkie liczby, 1 = własny zbiór, 2 = tylko sąsiednie
+    pub mode: usize,
+    /// proponowane liczby do skreślenia (analiza 09)
+    pub prop: Vec<u8>,
 }
 
 impl AnalysisUI {
@@ -74,6 +90,13 @@ impl AnalysisUI {
             result: None,
             view: 0,
             picked: None,
+            f1: "0".into(),
+            f2: "999".into(),
+            f3: "0".into(),
+            f4: "999".into(),
+            jump: None,
+            mode: 0,
+            prop: Vec::new(),
         }
     }
 

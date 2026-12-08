@@ -15,6 +15,7 @@ pub enum NumberCriterion {
     MaxSeries,
     LastSeen,
     Number,
+    MaxGapMinusCurrent,
 }
 
 /// Wiersz analizy pojedynczych liczb.
@@ -62,6 +63,7 @@ pub fn analyze_numbers(
             NumberCriterion::MaxSeries => r.stats.max_series as f64,
             NumberCriterion::LastSeen => r.stats.last_pos.unwrap_or(u32::MAX) as f64,
             NumberCriterion::Number => r.number as f64,
+            NumberCriterion::MaxGapMinusCurrent => r.stats.max_gap as f64 - r.stats.current_gap as f64,
         };
         let (ka, kb) = (key(a), key(b));
         match dir {
