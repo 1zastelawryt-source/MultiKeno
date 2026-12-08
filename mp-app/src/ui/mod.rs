@@ -1,0 +1,152 @@
+//! Wspólna infrastruktura ekranów analiz: parametry, zadania w tle, wyniki.
+
+pub mod analyses;
+pub mod kalkulatory;
+pub mod losowania;
+pub mod menu;
+
+use crate::job::Job;
+use eframe::egui::{self, Ui};
+use mp_core::analyze::combos::SetStats;
+use mp_core::analyze::draws::{DrawParams, ParamStats, SimilarDraw};
+use mp_core::analyze::sets::{MethodResult, SetTestResult, SetTrend, Sys3Result, TensResult};
+use mp_core::analyze::singles::{GroupedRow, NumberRow};
+use mp_core::payouts::CostResult;
+use mp_core::sysgen::System;
+
+/// Wynik analizy — opakowanie wszystkich typów wyników.
+pub enum R {
+    Numbers(Vec<NumberRow>),
+    NumbersGaps(Vec<NumberRow>, Vec<(u32, u32)>),
+    Occur(SetStats, Vec<u32>),
+    Similar(Vec<SimilarDraw>),
+    Ranking(Vec<SetStats>),
+    Sys3(Sys3Result),
+    Tens(TensResult),
+    SetTest(SetTestResult),
+    Params(Vec<DrawParams>, ParamStats),
+    Methods(Vec<MethodResult>),
+    TrendNum(Vec<u32>, Vec<(u32, u32)>, Vec<(u32, u32)>),
+    SetTrend(SetTrend),
+    Pyramid(Vec<mp_core::analyze::combos::PyramidRow>),
+    After(Vec<(u8, u32)>),
+    Grouped(Vec<GroupedRow>),
+    System(System, Vec<Vec<u8>>, (bool, u64, u64)),
+    Cost(CostResult),
+    Text(String),
+}
+
+/// Wspólny stan UI jednej analizy (parametry w polach tekstowych —
+/// jak w oryginale, zapamiętywane per analiza).
+pub struct AnalysisUI {
+    pub from: String,
+    pub to: String,
+    pub nums: String,
+    pub text: String,
+    pub crit: usize,
+    pub desc: bool,
+    pub e1: String,
+    pub e2: String,
+    pub e3: String,
+    pub job: Option<Job<R>>,
+    pub result: Option<R>,
+}
+
+impl AnalysisUI {
+    pub fn new() -> AnalysisUI {
+        AnalysisUI {
+            from: "1".into(),
+            to: "999999".into(),
+            nums: String::new(),
+            text: String::new(),
+            crit: 0,
+            desc: true,
+            e1: "0".into(),
+            e2: "0".into(),
+            e3: "10".into(),
+            job: None,
+            result: None,
+        }
+    }
+
+    pub fn has_job(&self) -> bool {
+        self.job.is_some()
+    }
+
+    pub fn poll_result(&mut self) -> bool {
+        if let Some(j) = &self.job {
+            if let Some(r) = j.poll() {
+                self.result = Some(r);
+                self.job = None;
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn job_cancel(&mut self) {
+        self.job = None;
+    }
+
+    pub fn take_result(&mut self) -> Option<R> {
+        self.result.take()
+    }
+
+    /// Uruchamia obliczenie w tle.
+    pub fn run<F: FnOnce() -> R + Send + 'static>(&mut self, f: F) {
+        self.result = None;
+        self.job = Some(Job::spawn(f));
+    }
+}
+
+/// Pomocnicze: wybór gry (przełącznik w Losowania).
+pub fn game_selector(ui: &mut Ui, state: &mut crate::state::AppState) {
+    egui::ComboBox::from_id_salt("gra")
+        .selected_text(state.game.label())
+        .show_ui(ui, |ui| {
+            for g in [
+                mp_core::model::GameKind::MultiMulti,
+                mp_core::model::GameKind::MiniLotto,
+                mp_core::model::GameKind::Lotto,
+                mp_core::model::GameKind::LottoPlus,
+                mp_core::model::GameKind::Keno,
+                mp_core::model::GameKind::Kaskada,
+                mp_core::model::GameKind::EkstraPensja,
+                mp_core::model::GameKind::EkstraPremia,
+                mp_core::model::GameKind::Eurojackpot,
+                mp_core::model::GameKind::Szybkie600,
+            ] {
+                let label = g.label().to_string();
+                if ui.selectable_value(&mut state.game, g, &label).changed() {
+                    state.set_game(g);
+                }
+            }
+        });
+}
+
+/// Wspólny pasek zakresu losowań + przycisk Oblicz.
+pub fn range_bar(ui: &mut Ui, a: &mut AnalysisUI, compute_label: &str) -> bool {
+    ui.horizontal(|ui| {
+        ui.label("Zakres losowań od:");
+        ui.text_edit_singleline(&mut a.from).on_hover_text("numer losowania");
+        ui.label("do:");
+        ui.text_edit_singleline(&mut a.to);
+        let from: u32 = a.from.trim().parse().unwrap_or(1);
+        let to: u32 = a.to.trim().parse().unwrap_or(u32::MAX);
+        let _ = (from, to);
+        ui.add_enabled(!a.has_job(), egui::Button::new(egui::RichText::new(compute_label).strong())).clicked()
+    })
+    .inner
+}
+
+/// Parser liczb po przecinku (u8).
+pub fn parse_nums(s: &str) -> Vec<u8> {
+    s.split([',', ';', ' ', '\n'])
+        .filter_map(|t| t.trim().parse::<u8>().ok())
+        .collect()
+}
+
+/// Tabela wyników w przewijanym obszarze.
+pub fn scroll<F: FnOnce(&mut Ui)>(ui: &mut Ui, f: F) {
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, f);
+}

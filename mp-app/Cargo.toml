@@ -1,0 +1,14 @@
+[package]
+name = "mp-app"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+mp-core = { path = "../mp-core" }
+eframe = "0.29"
+rfd = "0.15"
+rayon = "1"
+
+[[bin]]
+name = "MultiPairs"
+path = "src/main.rs"
