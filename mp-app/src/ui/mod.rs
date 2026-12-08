@@ -16,10 +16,12 @@ use mp_core::sysgen::System;
 
 /// Wynik analizy — opakowanie wszystkich typów wyników.
 pub enum R {
-    Numbers(Vec<NumberRow>),
+    Numbers(Vec<NumberRow>, u32),
+    /// Mapa rozkładu (Analiza 05): (nr, data, maska) × kolumn, suma kolumn, maska wyróżnionych, max liczba
+    Map(Vec<(u32, String, u128)>, Vec<u32>, u128, u8),
     NumbersGaps(Vec<NumberRow>, Vec<(u32, u32)>),
-    Occur(SetStats, Vec<u32>),
-    Similar(Vec<SimilarDraw>),
+    Occur(SetStats, Vec<(u32, String, u32)>, Vec<u32>),
+    Similar(Vec<SimilarDraw>, Vec<u32>),
     Ranking(Vec<SetStats>),
     Sys3(Sys3Result),
     Tens(TensResult),
@@ -50,6 +52,10 @@ pub struct AnalysisUI {
     pub e3: String,
     pub job: Option<Job<R>>,
     pub result: Option<R>,
+    /// widok wyniku: 0 = podsumowanie, 1 = Rozkład, 2 = Rozkład 2
+    pub view: usize,
+    /// wybrana liczba (drilldown w analizie 01)
+    pub picked: Option<u8>,
 }
 
 impl AnalysisUI {
@@ -66,6 +72,8 @@ impl AnalysisUI {
             e3: "10".into(),
             job: None,
             result: None,
+            view: 0,
+            picked: None,
         }
     }
 
@@ -88,6 +96,7 @@ impl AnalysisUI {
         self.job = None;
     }
 
+    #[allow(dead_code)]
     pub fn take_result(&mut self) -> Option<R> {
         self.result.take()
     }
@@ -95,6 +104,8 @@ impl AnalysisUI {
     /// Uruchamia obliczenie w tle.
     pub fn run<F: FnOnce() -> R + Send + 'static>(&mut self, f: F) {
         self.result = None;
+        self.picked = None;
+        self.view = 0;
         self.job = Some(Job::spawn(f));
     }
 }

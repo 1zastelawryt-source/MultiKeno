@@ -77,6 +77,61 @@ pub fn occurrences(draws: &[Draw], nums: &[u8]) -> (Vec<u32>, SetStats) {
     (pos, st)
 }
 
+/// Wystąpienia zestawu z kryterium "szukaj pomiędzy from_h..to_h trafień".
+/// Zwraca: (statystyki zdarzeń, histogram trafień 0..=len(nums)).
+/// Zdarzenie = losowanie, w którym zESTaw miał liczbę trafień w zakresie.
+pub fn occurrences_between(
+    draws: &[Draw],
+    nums: &[u8],
+    from_h: u32,
+    to_h: u32,
+) -> (SetStats, Vec<u32>) {
+    let mask = mask_of(nums);
+    let max_h = nums.len() as u32;
+    let mut hist = vec![0u32; max_h as usize + 1];
+    let mut pos: Vec<u32> = Vec::new();
+    for (i, d) in draws.iter().enumerate() {
+        let h = d.hits(mask);
+        if h <= max_h {
+            hist[h as usize] += 1;
+        }
+        if h >= from_h && h <= to_h {
+            pos.push(i as u32);
+        }
+    }
+    let count = pos.len() as u32;
+    let mut max_gap = 0u32;
+    for w in pos.windows(2) {
+        max_gap = max_gap.max(w[1] - w[0] - 1);
+    }
+    let current_gap = match pos.last() {
+        Some(&p) => draws.len() as u32 - 1 - p,
+        None => draws.len() as u32,
+    };
+    let mut max_series = 0u32;
+    let mut cur = 0u32;
+    for w in pos.windows(2) {
+        if w[1] == w[0] + 1 {
+            cur += 1;
+            max_series = max_series.max(cur);
+        } else {
+            cur = 0;
+        }
+    }
+    if !pos.is_empty() {
+        max_series = max_series.max(1);
+    }
+    let st = SetStats {
+        nums: nums.to_vec(),
+        count,
+        max_gap,
+        current_gap,
+        max_series,
+        last_seen: pos.last().copied(),
+    };
+    (st, hist)
+}
+
 /// Kryteria sortowania rankingów zestawów (analizy 07/08/16/17/19/20).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetCriterion {
@@ -416,6 +471,19 @@ mod tests {
         assert_eq!(st.count, 2);
         assert_eq!(st.max_gap, 2);
         assert_eq!(st.current_gap, 0);
+    }
+
+    #[test]
+    fn occurrences_between_test() {
+        let draws = vec![d(1, &[1, 2]), d(2, &[1]), d(3, &[1, 2]), d(4, &[9, 9])];
+        let (st, hist) = occurrences_between(&draws, &[1, 2], 2, 2);
+        assert_eq!(st.count, 2);
+        assert_eq!(hist, vec![1, 1, 2]);
+        assert_eq!(st.max_gap, 1);
+        assert_eq!(st.current_gap, 1); // ostatnie zdarzenie na poz. 2 z 4 losowań
+        // szukaj 1-2: losowania z min. 1 trafieniem
+        let (st2, _) = occurrences_between(&draws, &[1, 2], 1, 2);
+        assert_eq!(st2.count, 3);
     }
 
     #[test]

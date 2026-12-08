@@ -5,11 +5,34 @@ use super::{parse_nums, range_bar, scroll, AnalysisUI, R};
 use crate::state::AppState;
 use eframe::egui::{self, RichText, Ui};
 
-pub fn show(ui: &mut Ui, n: u8, state: &mut AppState, a: &mut AnalysisUI) {
+pub fn show(ui: &mut Ui, n: u8, state: &mut AppState, a: &mut AnalysisUI, screen: &mut crate::Screen) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(format!("Analiza {:02}", n)).heading());
         ui.separator();
         ui.label(title(n));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // jak w oryginale: Zapisz do pliku | Zamknij
+            if ui.button("Zamknij").clicked() {
+                *screen = crate::Screen::Menu;
+            }
+            if ui.add_enabled(a.result.is_some(), egui::Button::new("Zapisz do pliku")).clicked() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name(format!("analiza_{:02}.txt", n))
+                    .save_file()
+                {
+                    match a.result.as_ref().map(format_result_text) {
+                        Some(txt) => {
+                            if let Err(e) = std::fs::write(&path, txt) {
+                                state.status = format!("Błąd zapisu: {}", e);
+                            } else {
+                                state.status = format!("Zapisano: {}", path.display());
+                            }
+                        }
+                        None => state.status = "Brak wyniku do zapisania.".into(),
+                    }
+                }
+            }
+        });
     });
     ui.separator();
 
@@ -44,8 +67,9 @@ pub fn show(ui: &mut Ui, n: u8, state: &mut AppState, a: &mut AnalysisUI) {
         run_analysis(n, state, a);
     }
 
-    if let Some(res) = a.take_result() {
-        render_result(ui, res);
+    if let Some(res) = a.result.take() {
+        render_result(ui, &res, a);
+        a.result = Some(res);
     } else if a.has_job() {
         ui.add_space(10.0);
         ui.spinner();
@@ -105,7 +129,7 @@ fn crit_combo(ui: &mut Ui, a: &mut AnalysisUI, items: &[&str]) -> usize {
 }
 
 fn a01(ui: &mut Ui, a: &mut AnalysisUI, compute: &mut bool) {
-    ui.label("Statystyka każdej liczby: wystąpienia, przerwy, serie, ostatnie wystąpienie.");
+    ui.label("Ilość wystąpień poszczególnych liczb. Kliknij w wybrany numer, aby uzyskać więcej informacji.");
     if range_bar(ui, a, "Oblicz") {
         *compute = true;
     }
@@ -113,38 +137,71 @@ fn a01(ui: &mut Ui, a: &mut AnalysisUI, compute: &mut bool) {
 
 fn a02_03(ui: &mut Ui, a: &mut AnalysisUI, compute: &mut bool, n: u8) {
     ui.label(if n == 2 {
-        "Podaj parę liczb (dwie liczby po przecinku). Program wskaże losowania, w których obie wystąpiły, oraz przerwy i serie."
+        "Analiza wystąpień pary liczb — podaj dwie liczby i zakres trafień (Szukaj pomiędzy)."
     } else {
-        "Podaj trójkę liczb (trzy liczby po przecinku)."
+        "Analiza wystąpień trójki liczb — podaj trzy liczby i zakres trafień (Szukaj pomiędzy)."
     });
-    nums_field(ui, a, "Liczby:");
+    ui.horizontal(|ui| {
+        ui.label(if n == 2 { "Liczba1, Liczba2:" } else { "Liczba1, Liczba2, Liczba3:" });
+        ui.text_edit_singleline(&mut a.nums);
+        ui.label("Szukaj pomiędzy:");
+        ui.text_edit_singleline(&mut a.e1);
+        ui.label("-");
+        ui.text_edit_singleline(&mut a.e2);
+        if a.e1.trim().is_empty() { a.e1 = "2".into(); }
+        if a.e2.trim().is_empty() { a.e2 = if n == 2 { "2".into() } else { "3".into() }; }
+    });
     if range_bar(ui, a, "Oblicz") {
         *compute = true;
     }
+    // przyciski widoków jak w oryginale
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut a.view, 0, "Wynik");
+        ui.selectable_value(&mut a.view, 1, "Rozkład");
+        ui.selectable_value(&mut a.view, 2, "Rozkład 2");
+    });
 }
 
 fn a04(ui: &mut Ui, a: &mut AnalysisUI, compute: &mut bool) {
-    ui.label("Losowania mające wspólne liczby z wybranym losowaniem bazowym.");
+    ui.label("Podobne losowania — szukaj losowań, w których pokryły się liczby z losowaniem bazowym.");
     ui.horizontal(|ui| {
-        ui.label("Losowanie bazowe (nr):");
+        ui.label("Podaj numer losowania:");
         ui.text_edit_singleline(&mut a.e1);
-        ui.label("Min. wspólnych liczb:");
+        ui.label("Szukaj losowań, w których pokryło się od:");
         ui.text_edit_singleline(&mut a.e2);
+        ui.label("do:");
+        ui.text_edit_singleline(&mut a.e3);
+        ui.label("wylosowanych liczb");
     });
-    if range_bar(ui, a, "Szukaj") {
+    if a.e2.trim().is_empty() { a.e2 = "11".into(); }
+    if a.e3.trim().is_empty() { a.e3 = "20".into(); }
+    if range_bar(ui, a, "Znajdź") {
         *compute = true;
     }
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut a.view, 0, "Wynik");
+        ui.selectable_value(&mut a.view, 1, "Rozkład");
+        ui.selectable_value(&mut a.view, 2, "Rozkład 2");
+    });
 }
 
 fn a05(ui: &mut Ui, a: &mut AnalysisUI, compute: &mut bool) {
-    ui.label("Mapa rozkładu: losowania × liczby, z sumami kolumn.");
+    ui.label("Rozkład liczb — mapa: losowania × liczby (wyróżnione liczby na żółto).");
     ui.horizontal(|ui| {
-        ui.label("Pokaż ostatnie N losowań:");
+        ui.label("Wyróżnione liczby:");
+        ui.text_edit_singleline(&mut a.nums);
+        ui.label("co:");
         ui.text_edit_singleline(&mut a.e3);
+        ui.label("losowań (krok próbki)");
     });
-    if range_bar(ui, a, "Rysuj mapę") {
+    if a.e3.trim().is_empty() { a.e3 = "1".into(); }
+    if range_bar(ui, a, "Oblicz") {
         *compute = true;
     }
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut a.desc, "Kolor on/off");
+        ui.label("(użyj rangebar do zmiany wielkości: zawęź zakres)");
+    });
 }
 
 fn a06(ui: &mut Ui, a: &mut AnalysisUI, compute: &mut bool) {
@@ -399,27 +456,65 @@ fn run_analysis(n: u8, state: &AppState, a: &mut AnalysisUI) {
             return R::Text(format!("Brak losowań w zakresie {}–{} — wczytaj bazę w module Losowania.", from, to));
         }
         match n {
-            1 => R::Numbers(mp_core::analyze::singles::analyze_numbers(&draws, max_num, num_crit(crit), dir_of(desc))),
+            1 => R::Numbers(mp_core::analyze::singles::analyze_numbers(&draws, max_num, num_crit(crit), dir_of(desc)), draws.len() as u32),
             2 | 3 => {
                 if nums.len() < 2 {
                     R::Text("Podaj co najmniej 2 liczby.".into())
                 } else {
-                    let (pos, st) = mp_core::analyze::combos::occurrences(&draws, &nums);
-                    R::Occur(st, pos)
+                    let from_h: u32 = e1.trim().parse().unwrap_or(1).max(1);
+                    let to_h: u32 = e2.trim().parse().unwrap_or(nums.len() as u32).min(nums.len() as u32);
+                    let (st, hist) = mp_core::analyze::combos::occurrences_between(&draws, &nums, from_h.min(to_h), from_h.max(to_h));
+                    // Rozkład: zdarzenia (nr losowania, data, przerwa od poprzedniego)
+                    let mask = mp_core::model::mask_of(&nums);
+                    let mut events: Vec<(u32, String, u32)> = Vec::new();
+                    let mut prev: Option<usize> = None;
+                    for (i, d) in draws.iter().enumerate() {
+                        let h = d.hits(mask);
+                        if h >= from_h.min(to_h) && h <= from_h.max(to_h) {
+                            let gap = match prev { Some(p) => (i - p - 1) as u32, None => 0 };
+                            events.push((d.no, d.date.clone(), gap));
+                            prev = Some(i);
+                        }
+                    }
+                    R::Occur(st, events, hist)
                 }
             }
             4 => {
                 let base: u32 = e1.trim().parse().unwrap_or(0);
-                let min_hits: u32 = e2.trim().parse().unwrap_or(2);
-                R::Similar(mp_core::analyze::draws::similar_draws(&draws, base, min_hits))
+                let from_h: u32 = e2.trim().parse().unwrap_or(1);
+                let to_h: u32 = e3.trim().parse().unwrap_or(20);
+                let min_hits = from_h.min(to_h);
+                let v = mp_core::analyze::draws::similar_draws(&draws, base, min_hits);
+                let max_draw_size = store.config().draw_size as usize;
+                let mut hist = vec![0u32; max_draw_size + 1];
+                for x in &v {
+                    let c = x.common.len();
+                    if c <= max_draw_size {
+                        hist[c] += 1;
+                    }
+                }
+                R::Similar(v, hist)
             }
             5 => {
-                let n_draws: usize = e3.trim().parse().unwrap_or(100);
-                let start = draws.len().saturating_sub(n_draws);
-                let sums = mp_core::analyze::draws::map_column_sums(&draws[start..], max_num);
-                R::Text(render_map_text(&draws[start..], &sums, max_num))
+                let step: usize = e3.trim().parse().unwrap_or(1).max(1);
+                let highlight = mp_core::model::mask_of(&nums);
+                let sampled: Vec<(u32, String, u128)> = draws
+                    .iter()
+                    .rev()
+                    .step_by(step)
+                    .map(|d| (d.no, d.date.clone(), d.mask))
+                    .collect();
+                let mut sums = vec![0u32; max_num as usize + 1];
+                for (_, _, mask) in &sampled {
+                    for n in 1..=max_num as usize {
+                        if (mask >> (n - 1)) & 1 == 1 {
+                            sums[n] += 1;
+                        }
+                    }
+                }
+                R::Map(sampled, sums, highlight, max_num)
             }
-            6 => R::Numbers(mp_core::analyze::singles::analyze_numbers(&draws, max_num, num_crit(crit), dir_of(desc))),
+            6 => R::Numbers(mp_core::analyze::singles::analyze_numbers(&draws, max_num, num_crit(crit), dir_of(desc)), draws.len() as u32),
             7 | 8 => {
                 let size = if n == 7 { 2 } else { 3 };
                 let universe = if nums.is_empty() { (1..=max_num).collect() } else { nums.clone() };
@@ -609,37 +704,9 @@ fn set_crit(crit: usize) -> mp_core::analyze::combos::SetCriterion {
     }
 }
 
-fn render_map_text(draws: &[mp_core::Draw], sums: &[u32], max_num: u8) -> String {
-    let mut s = String::new();
-    s.push_str(&format!("Lp    |"));
-    for n in 1..=max_num {
-        s.push_str(&format!("{:2} ", n % 100));
-    }
-    s.push_str("| data\n");
-    s.push_str(&"-".repeat(10 + 3 * max_num as usize + 8));
-    s.push('\n');
-    for d in draws {
-        s.push_str(&format!("{:<6}|", d.no));
-        for n in 1..=max_num {
-            if d.contains(n) {
-                s.push_str(" XX");
-            } else {
-                s.push_str("  .");
-            }
-        }
-        s.push_str(&format!("| {}\n", d.date));
-    }
-    s.push_str(&format!("{:<6}|", "suma"));
-    for n in 1..=max_num {
-        s.push_str(&format!("{:3}", sums[n as usize]));
-    }
-    s.push_str("|\n");
-    s
-}
-
 // --------------------------- prezentacja wyników ---------------------------
 
-fn render_result(ui: &mut Ui, res: R) {
+fn render_result(ui: &mut Ui, res: &R, a: &mut AnalysisUI) {
     ui.separator();
     match res {
         R::Text(t) => {
@@ -647,29 +714,113 @@ fn render_result(ui: &mut Ui, res: R) {
                 ui.monospace(t);
             });
         }
-        R::Numbers(rows) => {
-            scroll(ui, |ui| {
-                egui::Grid::new("t").striped(true).show(ui, |ui| {
-                    ui.strong("Liczba");
-                    ui.strong("Wyst.");
-                    ui.strong("MaxPrzerwa");
-                    ui.strong("ŚrPrzerwa");
-                    ui.strong("AktPrzerwa");
-                    ui.strong("MaxSeria");
-                    ui.strong("Ostatnio");
+        // Analiza 01: siatka liczb jak w oryginale — klik na numer -> szczegóły
+        R::Numbers(rows, total) => {
+            ui.label("Ilość wystąpień poszczególnych liczb:");
+            egui::Grid::new("nums_grid").num_columns(10).spacing([4.0, 4.0]).show(ui, |ui| {
+                for r in rows {
+                    let picked = a.picked == Some(r.number);
+                    let txt = format!("{:02}\n{}", r.number, r.stats.count);
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new(txt).color(if picked {
+                                    egui::Color32::BLACK
+                                } else {
+                                    egui::Color32::from_rgb(255, 220, 90)
+                                }),
+                            )
+                            .fill(if picked {
+                                egui::Color32::from_rgb(255, 200, 0)
+                            } else {
+                                egui::Color32::from_rgb(45, 45, 45)
+                            })
+                            .min_size(egui::vec2(56.0, 40.0)),
+                        )
+                        .clicked()
+                    {
+                        a.picked = Some(r.number);
+                    }
+                    if r.number % 10 == 0 {
+                        ui.end_row();
+                    }
+                }
+            });
+            ui.label("Kliknij w wybrany numer, aby uzyskać więcej informacji:");
+            if let Some(n) = a.picked {
+                if let Some(r) = rows.iter().find(|r| r.number == n) {
+                    egui::Frame::none().fill(egui::Color32::from_rgb(25, 25, 25)).inner_margin(10.0).show(ui, |ui| {
+                        ui.label(RichText::new(format!("Liczba: {:02}", r.number)).strong().color(egui::Color32::from_rgb(255, 200, 0)));
+                        let avg_co = if r.stats.count > 0 { *total as f64 / r.stats.count as f64 } else { 0.0 };
+                        ui.label(format!("Ilość wystąpień: {}", r.stats.count));
+                        ui.label(format!("Średnio co: {:.2} losowań", avg_co));
+                        ui.label(format!("Bieżąca przerwa: {} losowań", r.stats.current_gap));
+                        ui.label(format!("Max przerwa: {} losowań", r.stats.max_gap));
+                        ui.label(format!("Max seria: {} losowań", r.stats.max_series));
+                    });
+                }
+            }
+        }
+        // Analizy 02/03: summary jak w oryginale + Rozkład / Rozkład 2
+        R::Occur(st, events, hist) => {
+            if a.view == 0 {
+                let avg_co = if st.count > 0 {
+                    let n_events = st.count;
+                    let _ = n_events;
+                    // średnio co: zakres / zdarzenia (przerwa = rozstęp; oryginał
+                    // pokazuje "średnio co X losowań" wg zdarzeń)
+                    let mut prev: Option<u32> = None;
+                    let mut sum = 0u32;
+                    for e in events {
+                        if let Some(p) = prev {
+                            sum += e.0 - p;
+                        }
+                        prev = Some(e.0);
+                    }
+                    if events.len() > 1 { sum as f64 / (events.len() - 1) as f64 } else { 0.0 }
+                } else {
+                    0.0
+                };
+                ui.label(RichText::new(format!(
+                    "Zestaw: {}",
+                    st.nums.iter().map(|n| format!("{:02}", n)).collect::<Vec<_>>().join(", ")
+                )).strong().color(egui::Color32::from_rgb(255, 200, 0)));
+                ui.label(format!("Ilość wystąpień: {}", st.count));
+                ui.label(format!("Średnio co: {:.2} losowań", avg_co));
+                ui.label(format!("Bieżąca przerwa: {} losowań", st.current_gap));
+                ui.label(format!("Max przerwa: {} losowań", st.max_gap));
+                ui.label(format!("Max seria: {} losowań", st.max_series));
+            } else if a.view == 1 {
+                ui.label("Rozkład — kolejne wystąpienia (nr losowania, data, przerwa od poprzedniego):");
+                scroll(ui, |ui| {
+                    egui::Grid::new("ev").striped(true).show(ui, |ui| {
+                        ui.strong("Lp");
+                        ui.strong("Nr losowania");
+                        ui.strong("Data");
+                        ui.strong("Przerwa");
+                        ui.end_row();
+                        for (i, (no, date, gap)) in events.iter().enumerate() {
+                            ui.monospace(format!("{}", i + 1));
+                            ui.monospace(format!("{}", no));
+                            ui.monospace(if date.is_empty() { "-" } else { date });
+                            ui.monospace(format!("{}", gap));
+                            ui.end_row();
+                        }
+                    });
+                });
+            } else {
+                ui.label("Rozkład 2 — liczba losowań wg liczby trafień zestawu:");
+                egui::Grid::new("h").striped(true).show(ui, |ui| {
+                    ui.strong("Trafień");
+                    ui.strong("Losowań");
                     ui.end_row();
-                    for r in &rows {
-                        ui.monospace(format!("{:02}", r.number));
-                        ui.monospace(format!("{}", r.stats.count));
-                        ui.monospace(format!("{}", r.stats.max_gap));
-                        ui.monospace(format!("{:.1}", r.stats.avg_gap));
-                        ui.monospace(format!("{}", r.stats.current_gap));
-                        ui.monospace(format!("{}", r.stats.max_series));
-                        ui.monospace(format!("{}", r.stats.last_pos.map(|p| p + 1).unwrap_or(0)));
+                    for (h, c) in hist.iter().enumerate() {
+                        ui.monospace(format!("{}", h));
+                        ui.monospace(format!("{}", c));
                         ui.end_row();
                     }
                 });
-            });
+            }
         }
         R::NumbersGaps(rows, hist) => {
             ui.label(format!("Histogram przerw (przerwa → ilość): {}", hist.iter().map(|(g, c)| format!("{}×{}", g, c)).collect::<Vec<_>>().join(", ")));
@@ -680,7 +831,7 @@ fn render_result(ui: &mut Ui, res: R) {
                     ui.strong("AktPrzerwa");
                     ui.strong("MaxPrzerwa");
                     ui.end_row();
-                    for r in &rows {
+                    for r in rows {
                         ui.monospace(format!("{:02}", r.number));
                         ui.monospace(format!("{}", r.stats.count));
                         ui.monospace(format!("{}", r.stats.current_gap));
@@ -690,44 +841,96 @@ fn render_result(ui: &mut Ui, res: R) {
                 });
             });
         }
-        R::Occur(st, pos) => {
-            ui.label(format!(
-                "Zestaw {}: wystąpienia: {}, max przerwa: {}, aktualna przerwa: {}, max seria: {}",
-                st.nums.iter().map(|n| format!("{:02}", n)).collect::<Vec<_>>().join(", "),
-                st.count,
-                st.max_gap,
-                st.current_gap,
-                st.max_series
-            ));
-            scroll(ui, |ui| {
-                egui::Grid::new("t").striped(true).show(ui, |ui| {
-                    ui.strong("Lp");
-                    ui.strong("Pozycja w zakresie");
+        R::Similar(v, hist) => {
+            ui.label(format!("Znaleziono {} podobnych losowań.", v.len()));
+            if a.view == 2 {
+                ui.label("Rozkład 2 — histogram pokrywających się liczb:");
+                egui::Grid::new("h").striped(true).show(ui, |ui| {
+                    ui.strong("Pokryło się liczb");
+                    ui.strong("Losowań");
                     ui.end_row();
-                    for (i, p) in pos.iter().enumerate() {
-                        ui.monospace(format!("{}", i + 1));
-                        ui.monospace(format!("{}", p + 1));
+                    for (c, n) in hist.iter().enumerate() {
+                        ui.monospace(format!("{}", c));
+                        ui.monospace(format!("{}", n));
                         ui.end_row();
                     }
                 });
-            });
+            } else {
+                scroll(ui, |ui| {
+                    egui::Grid::new("t").striped(true).show(ui, |ui| {
+                        // kolumny jak w oryginale
+                        ui.strong("Lp.");
+                        ui.strong("Numer losowania");
+                        ui.strong("Data losowania");
+                        ui.strong("Ilość pokrywających się liczb");
+                        ui.end_row();
+                        for (i, s) in v.iter().enumerate() {
+                            ui.monospace(format!("{:04}", i + 1));
+                            ui.monospace(format!("{}", s.no));
+                            ui.monospace(if s.date.is_empty() { "-".to_string() } else { s.date.clone() });
+                            ui.monospace(format!("{}", s.common.len()));
+                            ui.end_row();
+                        }
+                    });
+                });
+            }
         }
-        R::Similar(v) => {
-            ui.label(format!("Znaleziono {} podobnych losowań.", v.len()));
+        // Analiza 05: kolorowa mapa rozkładu
+        R::Map(rows, sums, highlight, max_num) => {
+            let color_on = a.desc;
+            let cell = 20.0_f32;
+            ui.label(format!("{} losowań (krok: co n-te losowanie)", rows.len()));
             scroll(ui, |ui| {
-                egui::Grid::new("t").striped(true).show(ui, |ui| {
+                egui::Grid::new("map").spacing([2.0, 2.0]).show(ui, |ui| {
                     ui.strong("Nr");
                     ui.strong("Data");
-                    ui.strong("Wspólnych");
-                    ui.strong("Wspólne liczby");
+                    for n in 1..=*max_num {
+                        let hl = (highlight >> (n - 1)) & 1 == 1;
+                        ui.strong(
+                            RichText::new(format!("{}", n)).color(if hl {
+                                egui::Color32::from_rgb(255, 210, 0)
+                            } else {
+                                egui::Color32::WHITE
+                            }),
+                        );
+                    }
                     ui.end_row();
-                    for s in &v {
-                        ui.monospace(format!("{}", s.no));
-                        ui.monospace(&s.date);
-                        ui.monospace(format!("{}", s.common.len()));
-                        ui.monospace(s.common.iter().map(|n| format!("{:02}", n)).collect::<Vec<_>>().join(", "));
+                    for (no, date, mask) in rows {
+                        ui.monospace(format!("{}", no));
+                        ui.monospace(if date.is_empty() { "-".into() } else { date.clone() });
+                        for n in 1..=*max_num {
+                            let hit = (mask >> (n - 1)) & 1 == 1;
+                            let hl = (highlight >> (n - 1)) & 1 == 1;
+                            let (fill, fg) = if hit {
+                                if hl {
+                                    (egui::Color32::from_rgb(255, 200, 0), egui::Color32::BLACK)
+                                } else {
+                                    (egui::Color32::from_rgb(0, 130, 200), egui::Color32::WHITE)
+                                }
+                            } else if hl {
+                                (egui::Color32::from_rgb(90, 80, 0), egui::Color32::from_rgb(255, 210, 0))
+                            } else {
+                                (egui::Color32::from_rgb(20, 20, 20), egui::Color32::from_gray(70))
+                            };
+                            if color_on {
+                                let _ = ui.add(
+                                    egui::Button::new(RichText::new(format!("{:02}", n)).color(fg).size(9.0))
+                                        .fill(fill)
+                                        .min_size(egui::vec2(cell, cell * 0.8)),
+                                );
+                            } else {
+                                ui.monospace(RichText::new(if hit { "XX" } else { " ." }).size(9.0));
+                            }
+                        }
                         ui.end_row();
                     }
+                    // suma kolumn
+                    ui.strong("Suma");
+                    ui.monospace("");
+                    for n in 1..=*max_num {
+                        ui.strong(RichText::new(format!("{}", sums[n as usize])).size(9.0));
+                    }
+                    ui.end_row();
                 });
             });
         }
@@ -815,7 +1018,7 @@ fn render_result(ui: &mut Ui, res: R) {
                     ui.strong("Rozst.");
                     ui.strong("Powt.");
                     ui.end_row();
-                    for x in &p {
+                    for x in p {
                         ui.monospace(format!("{}", x.no));
                         ui.monospace(&x.date);
                         ui.monospace(format!("{}", x.sum));
@@ -830,7 +1033,7 @@ fn render_result(ui: &mut Ui, res: R) {
             });
         }
         R::Methods(v) => {
-            for m in &v {
+            for m in v {
                 ui.label(format!(
                     "{}: śr. trafień {:.2}, max {}, rozkład {:?}",
                     m.method.label(),
@@ -895,7 +1098,7 @@ fn render_result(ui: &mut Ui, res: R) {
                     ui.strong("MaxSeriaBloków");
                     ui.strong("Nieobecne bloki (od końca)");
                     ui.end_row();
-                    for r in &rows {
+                    for r in rows {
                         ui.monospace(format!("{:02}", r.number));
                         ui.monospace(format!("{}", r.total));
                         ui.monospace(format!("{}", r.max_block));
@@ -918,7 +1121,7 @@ fn render_result(ui: &mut Ui, res: R) {
             ));
             ui.label(format!(
                 "Weryfikacja gwarancji: {} (sprawdzono {} celów, błędów: {})",
-                if ok { "OK" } else { "NIE" },
+                if *ok { "OK" } else { "NIE" },
                 checked,
                 bad
             ));
@@ -964,4 +1167,157 @@ fn render_result(ui: &mut Ui, res: R) {
             });
         }
     }
+}
+
+/// Tekstowa reprezentacja wyniku — dla "Zapisz do pliku" (jak w oryginale).
+fn format_result_text(res: &R) -> String {
+    let mut o = String::new();
+    match res {
+        R::Text(t) => o.push_str(t),
+        R::Numbers(rows, total) => {
+            o.push_str("Liczba;Wystąpienia;ŚrednioCo;BieżącaPrzerwa;MaxPrzerwa;MaxSeria\n");
+            for r in rows {
+                let avg = if r.stats.count > 0 { *total as f64 / r.stats.count as f64 } else { 0.0 };
+                o.push_str(&format!(
+                    "{:02};{};{:.2};{};{};{}\n",
+                    r.number, r.stats.count, avg, r.stats.current_gap, r.stats.max_gap, r.stats.max_series
+                ));
+            }
+        }
+        R::Occur(st, events, hist) => {
+            o.push_str(&format!(
+                "Zestaw: {};IlośćWystąpień;{};BieżącaPrzerwa;{};MaxPrzerwa;{};MaxSeria;{}\n",
+                st.nums.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","),
+                st.count, st.current_gap, st.max_gap, st.max_series
+            ));
+            o.push_str("\nRozkład (Lp;NrLosowania;Data;Przerwa):\n");
+            for (i, (no, date, gap)) in events.iter().enumerate() {
+                o.push_str(&format!("{};{};{};{}\n", i + 1, no, date, gap));
+            }
+            o.push_str("\nRozkład 2 (Trafień;Losowań):\n");
+            for (h, c) in hist.iter().enumerate() {
+                o.push_str(&format!("{};{}\n", h, c));
+            }
+        }
+        R::Ranking(rows) => {
+            o.push_str("Lp;Zestaw;Wystąpienia;MaxSeria;AktPrzerwa\n");
+            for (i, r) in rows.iter().enumerate() {
+                o.push_str(&format!(
+                    "{};{};{};{};{}\n",
+                    i + 1,
+                    r.nums.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","),
+                    r.count, r.max_series, r.current_gap
+                ));
+            }
+        }
+        R::Params(p, st) => {
+            o.push_str(&format!(
+                "Suma: min {} max {} śr {:.1} najczęstsza {};Nr;Data;Suma;Parzyste;Niskie;Wysokie;Rozstęp;Powtórzenia\n",
+                st.sum_min, st.sum_max, st.sum_avg, st.most_common_sum.0
+            ));
+            for x in p {
+                o.push_str(&format!(
+                    "{};{};{};{};{};{};{};{}\n",
+                    x.no, x.date, x.sum, x.even, x.low, x.high, x.spread, x.repeated_prev
+                ));
+            }
+        }
+        R::Cost(r) => {
+            o.push_str(&format!(
+                "Wpłacono {:.2};Wygrano {:.2};Saldo {:.2};ROI {:.2}%\n",
+                r.total_stake, r.total_win, r.balance, r.roi
+            ));
+            o.push_str("Nr;Trafień;Koszt;Wygrana;Saldo\n");
+            for row in &r.rows {
+                o.push_str(&format!("{};{};{:.2};{:.2};{:.2}\n", row.0, row.1, row.2, row.3, row.4));
+            }
+        }
+        R::System(sys, lines, _) => {
+            o.push_str(&format!("System n={};k={};gwarancja {}/{};zakładów {}\n", sys.n, sys.k, sys.guarantee_t, sys.guarantee_m, sys.lines.len()));
+            o.push_str("Lp;Zakład\n");
+            for (i, l) in lines.iter().enumerate() {
+                o.push_str(&format!("{};{}\n", i + 1, l.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(",")));
+            }
+        }
+        R::NumbersGaps(rows, hist) => {
+            o.push_str("Liczba;Wystąpienia;BieżącaPrzerwa;MaxPrzerwa\n");
+            for r in rows {
+                o.push_str(&format!("{:02};{};{};{}\n", r.number, r.stats.count, r.stats.current_gap, r.stats.max_gap));
+            }
+            o.push_str(&format!("\nHistogram: {:?}\n", hist));
+        }
+        R::Similar(v, hist) => {
+            o.push_str("Lp;NumerLosowania;DataLosowania;IlośćPokrywających\n");
+            for (i, s) in v.iter().enumerate() {
+                o.push_str(&format!("{};{};{};{}\n", i + 1, s.no, s.date, s.common.len()));
+            }
+            o.push_str("\nRozkład 2 (pokryło się;losowań):\n");
+            for (c, n) in hist.iter().enumerate() {
+                o.push_str(&format!("{};{}\n", c, n));
+            }
+        }
+        R::Map(rows, _sums, highlight, _max) => {
+            o.push_str("Nr;Data;Liczby\n");
+            for (no, date, mask) in rows {
+                let nums = mp_core::model::nums_of(*mask);
+                o.push_str(&format!("{};{};{}\n", no, date,
+                    nums.iter().map(|n| format!("{:02}", n)).collect::<Vec<_>>().join(",")));
+            }
+            let _ = highlight;
+        }
+        R::Sys3(r) => {
+            o.push_str(&format!("Histogram trafień: {:?}\n", r.hit_hist));
+            for s in &r.sets {
+                o.push_str(&format!("{};wystąpienia;{};maxseria;{}\n",
+                    s.nums.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","), s.count, s.max_series));
+            }
+        }
+        R::Tens(r) => {
+            o.push_str("Średnio trafień;{:.2}\n");
+            o.push_str("Liczba;Przerwa;Wystąpienia\n");
+            for (n, g, c) in &r.pewniaki {
+                o.push_str(&format!("{};{};{}\n", n, g, c));
+            }
+        }
+        R::SetTest(r) => {
+            o.push_str(&format!("Zdarzeń {}/{}: {};maxPrzerwa {};aktPrzerwa {}\nhistogram {:?}\npozycje:\n",
+                r.from_hits, r.to_hits, r.events, r.max_gap, r.current_gap, r.hit_hist));
+            for p in &r.positions {
+                o.push_str(&format!("{}\n", p + 1));
+            }
+        }
+        R::Methods(v) => {
+            for m in v {
+                o.push_str(&format!("{};śr;{:.2};max;{};rozkład;{:?}\n", m.method.label(), m.avg_hits, m.max_hits, m.hit_hist));
+            }
+        }
+        R::TrendNum(gaps, hist, reps) => {
+            o.push_str(&format!("Przerwy: {:?}\nHistogram: {:?}\nPowtórzone: {:?}\n", gaps, hist, reps));
+        }
+        R::SetTrend(t) => {
+            o.push_str(&format!("Śr. trafień: {:.2}; max seria: {}\nWzorce:\n", t.avg_hits, t.max_hit_series));
+            for (p, c) in t.patterns.iter().take(500) {
+                o.push_str(&format!("{:?};{}\n", p, c));
+            }
+        }
+        R::Pyramid(rows) => {
+            for (i, r) in rows.iter().enumerate() {
+                o.push_str(&format!("poz. {};{};{};{}\n", i + 1,
+                    r.nums.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","), r.count, r.count_any));
+            }
+        }
+        R::After(v) => {
+            o.push_str("Liczba;IleRazyPo\n");
+            for (n, c) in v.iter().skip(1) {
+                o.push_str(&format!("{};{}\n", n, c));
+            }
+        }
+        R::Grouped(rows) => {
+            o.push_str("Liczba;Suma;MaxBlok;MaxSeriaBloków;Nieobecne\n");
+            for r in rows {
+                o.push_str(&format!("{};{};{};{};{}\n", r.number, r.total, r.max_block, r.max_block_series, r.absent_streak_blocks));
+            }
+        }
+    }
+    o
 }

@@ -10,7 +10,13 @@ pub struct AppState {
     /// ścieżka pliku bazy (obok exe)
     pub db_path: PathBuf,
     pub status: String,
+    #[allow(dead_code)]
     pub edit_buf: String,
+    /// zaznaczone liczby w siatce Losowania
+    pub picked: Vec<u8>,
+    pub edit_no: String,
+    pub edit_date: String,
+    pub next_no: u32,
     pub calc: CalcState,
     pub show_about: bool,
 }
@@ -27,6 +33,10 @@ impl AppState {
             db_path,
             status: String::new(),
             edit_buf: String::new(),
+            picked: Vec::new(),
+            edit_no: String::new(),
+            edit_date: String::new(),
+            next_no: 1,
             calc: CalcState::default(),
             show_about: false,
         };
@@ -54,6 +64,11 @@ impl AppState {
                 s.stores.insert(g.label().to_string(), DrawStore::new(g));
             }
         }
+        s.next_no = s.stores.values().flat_map(|st| st.draws.iter().map(|d| d.no)).max().map(|m| m + 1).unwrap_or(1);
+        if s.stores.get(s.game.label()).map(|st| st.next_no()).is_some() {
+            // next_no per bieżącą grę
+        }
+        s.next_no = s.store().next_no();
         s
     }
 

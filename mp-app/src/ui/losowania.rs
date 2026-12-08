@@ -6,33 +6,82 @@ use eframe::egui::{self, RichText, Ui};
 
 pub fn show(ui: &mut Ui, state: &mut crate::state::AppState, screen: &mut Screen) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Losowania").heading());
+        ui.label(RichText::new("Zarządzanie losowaniami").heading());
         ui.separator();
         ui.label("Gra:");
         super::game_selector(ui, state);
         ui.separator();
-        let n = state.store().len();
-        ui.label(format!("W bazie: {} losowań", n));
-        if state.store().config().has_plus {
-            ui.label("(gra z plusem)");
-        }
+        ui.label(format!("W bazie: {} losowań", state.store().len()));
     });
     ui.separator();
 
-    ui.horizontal(|ui| {
-        if ui.button("Zapisz bazę").clicked() {
-            state.save();
-        }
-        if ui.button("Wczytaj z pliku...").clicked() {
-            if let Some(p) = rfd::FileDialog::new()
-                .add_filter("Pliki tekstowe", &["txt", "csv"])
-                .add_filter("Bazy JSON", &["json"])
-                .pick_file()
+    // ---- siatka liczb 01..max do zaznaczania (jak w oryginale) ----
+    let max_num = state.store().config().max_num;
+    ui.label(format!(
+        "Zaznacz wylosowane liczby w losowaniu nr {} i naciśnij 'Dopisz'",
+        state.next_no
+    ));
+    egui::Grid::new("pick").num_columns(14).spacing([3.0, 3.0]).show(ui, |ui| {
+        for n in 1..=max_num {
+            let sel = state.picked.contains(&n);
+            if ui
+                .add(
+                    egui::Button::new(
+                        RichText::new(format!("{:02}", n)).color(if sel {
+                            egui::Color32::BLACK
+                        } else {
+                            egui::Color32::from_rgb(255, 220, 90)
+                        }),
+                    )
+                    .fill(if sel {
+                        egui::Color32::from_rgb(255, 200, 0)
+                    } else {
+                        egui::Color32::from_rgb(45, 45, 45)
+                    })
+                    .min_size(egui::vec2(34.0, 26.0)),
+                )
+                .clicked()
             {
-                let _ = load_any(state, &p);
+                if sel {
+                    state.picked.retain(|&x| x != n);
+                } else {
+                    state.picked.push(n);
+                }
+            }
+            if n % 14 == 0 {
+                ui.end_row();
             }
         }
-        if ui.button("Aktualizuj z internetu").clicked() {
+    });
+
+    ui.horizontal(|ui| {
+        ui.label("Nr losowania:");
+        ui.text_edit_singleline(&mut state.edit_no);
+        if state.edit_no.trim().is_empty() {
+            state.edit_no = state.next_no.to_string();
+        }
+        ui.label("Data (DD.MM.RRRR):");
+        ui.text_edit_singleline(&mut state.edit_date);
+    });
+
+    // ---- przyciski jak w oryginale ----
+    ui.horizontal(|ui| {
+        if ui.button("Dopisz").clicked() {
+            let no: u32 = state.edit_no.trim().parse().unwrap_or(state.next_no);
+            let date = state.edit_date.trim().to_string();
+            let nums = state.picked.clone();
+            if !nums.is_empty() {
+                state.store_mut().upsert(mp_core::Draw::new(no, date, nums, None));
+                state.status = format!("Dopisano losowanie nr {}.", no);
+                state.save();
+                state.picked.clear();
+                state.next_no = state.store().next_no();
+                state.edit_no = state.next_no.to_string();
+            } else {
+                state.status = "Zaznacz liczby w siatce.".into();
+            }
+        }
+        if ui.button("Aktualizuj").clicked() {
             let game = state.game;
             let mut st = state.store().clone();
             match mp_core::import::update_from_web(&mut st, game) {
@@ -43,82 +92,86 @@ pub fn show(ui: &mut Ui, state: &mut crate::state::AppState, screen: &mut Screen
                     } else {
                         "Brak nowych losowań.".into()
                     };
+                    state.next_no = state.store().next_no();
                 }
                 Err(e) => state.status = format!("Aktualizacja nieudana: {}", e),
             }
         }
-        if ui.button("MENU").clicked() {
+        if ui.button("Edytuj").clicked() {
+            let no: u32 = state.edit_no.trim().parse().unwrap_or(0);
+            let nums = state.picked.clone();
+            if no > 0 && !nums.is_empty() {
+                let date = state.edit_date.trim().to_string();
+                state.store_mut().upsert(mp_core::Draw::new(no, date, nums, None));
+                state.status = format!("Zapisano zmiany w losowaniu nr {}.", no);
+                state.save();
+                state.picked.clear();
+            } else {
+                state.status = "Podaj nr losowania i zaznacz liczby.".into();
+            }
+        }
+        if ui.button("Zapisz do pliku").clicked() {
+            state.save();
+        }
+        if ui.button("RESET").clicked() {
+            state.picked.clear();
+            state.status = "Wyczyszczono zaznaczenia.".into();
+        }
+        if ui.button("Wczytaj z pliku...").clicked() {
+            if let Some(p) = rfd::FileDialog::new()
+                .add_filter("Pliki tekstowe", &["txt", "csv"])
+                .add_filter("Bazy JSON", &["json"])
+                .pick_file()
+            {
+                let _ = load_any(state, &p);
+                state.next_no = state.store().next_no();
+            }
+        }
+        if ui.button("Zamknij").clicked() {
             *screen = Screen::Menu;
         }
     });
     ui.separator();
 
-    let mut action: Option<(String, u32)> = None;
+    // ---- tabela losowań (z zaznaczeniem do edycji) ----
     let mut del_no: Option<u32> = None;
-
+    let mut edit_pick: Option<u32> = None;
     super::scroll(ui, |ui| {
         let store = state.store();
         egui::Grid::new("draws").striped(true).show(ui, |ui| {
             ui.strong("Nr");
             ui.strong("Data");
             ui.strong("Liczby");
-            if store.config().has_plus {
-                ui.strong("Plus");
-            }
             ui.strong("");
             ui.end_row();
-            for d in store.draws.iter().rev().take(500) {
+            for d in store.draws.iter().rev().take(300) {
                 ui.monospace(format!("{}", d.no));
                 ui.monospace(if d.date.is_empty() { "-".into() } else { d.date.clone() });
                 ui.monospace(numbers_str(&d.numbers));
-                if store.config().has_plus {
-                    ui.monospace(d.plus.map(|p| format!("{:02}", p)).unwrap_or("-".into()));
-                }
-                if ui.small_button("edytuj").clicked() {
-                    action = Some((format!("{};{};{}", d.no, d.date, numbers_str(&d.numbers)), d.no));
-                }
                 let no = d.no;
+                if ui.small_button("edytuj").clicked() {
+                    edit_pick = Some(no);
+                }
                 if ui.small_button("usuń").clicked() {
                     del_no = Some(no);
                 }
                 ui.end_row();
             }
-            ui.label(if store.draws.len() > 500 {
-                format!("... (pokazuję ostatnie 500 z {})", store.draws.len())
-            } else {
-                String::new()
-            });
         });
     });
 
-    if let Some((text, _)) = action {
-        state.edit_buf = text;
+    if let Some(no) = edit_pick {
+        if let Some(d) = state.store().draws.iter().find(|x| x.no == no).cloned() {
+            state.picked = d.numbers.clone();
+            state.edit_no = d.no.to_string();
+            state.edit_date = d.date.clone();
+            state.status = format!("Wczytano losowanie nr {} do edycji — zaznacz poprawne liczby i kliknij Edytuj.", no);
+        }
     }
     if let Some(no) = del_no {
         state.store_mut().remove_no(no);
         state.status = format!("Usunięto losowanie nr {}.", no);
     }
-
-    ui.separator();
-    ui.label(RichText::new("Dopisz / edytuj losowanie").strong());
-    ui.label("Format: nr;data(DD.MM.RRRR);liczby po przecinku — data i nr opcjonalne");
-    ui.text_edit_singleline(&mut state.edit_buf);
-    ui.horizontal(|ui| {
-        if ui.button("Dodaj do bazy").clicked() {
-            match mp_core::import::parse_draws_text(&state.edit_buf.clone(), state.store().next_no()) {
-                Ok(ds) => {
-                    let cnt = ds.len();
-                    for d in ds {
-                        state.store_mut().upsert(d);
-                    }
-                    state.status = format!("Dodano {} losowań.", cnt);
-                    state.save();
-                }
-                Err(e) => state.status = format!("Błąd: {}", e),
-            }
-        }
-        ui.label(RichText::new(&state.status).small());
-    });
 }
 
 fn numbers_str(nums: &[u8]) -> String {
