@@ -12,6 +12,7 @@ pub struct AppState {
     pub status: String,
     pub edit_buf: String,
     pub calc: CalcState,
+    pub show_about: bool,
 }
 
 impl AppState {
@@ -27,6 +28,7 @@ impl AppState {
             status: String::new(),
             edit_buf: String::new(),
             calc: CalcState::default(),
+            show_about: false,
         };
         if s.db_path.exists() {
             match mp_core::import::load_store(&s.db_path) {

@@ -183,8 +183,8 @@ fn update_lotto_pl(store: &mut DrawStore, game: GameKind) -> Result<usize, Strin
 /// tagów HTML; wymagane dokładnie draw_size poprawnych liczb.
 fn update_multipasko(store: &mut DrawStore, game: GameKind) -> Result<usize, String> {
     let url = match game {
-        GameKind::Keno => "https://www.multipasko.pl/wyniki-lotto/keno/",
-        GameKind::Szybkie600 => "https://www.multipasko.pl/wyniki-lotto/keno/",
+        GameKind::Keno => "https://www.multipasko.pl/wyniki-lotto/keno/555/",
+        GameKind::Szybkie600 => "https://www.multipasko.pl/wyniki-lotto/szybkie-600/555/",
         GameKind::MultiMulti | GameKind::MultiMultiPlus => "https://www.multipasko.pl/wyniki-lotto/multi-multi/",
         GameKind::MiniLotto => "https://www.multipasko.pl/wyniki-lotto/mini-lotto/",
         GameKind::Lotto => "https://www.multipasko.pl/wyniki-lotto/lotto/",
@@ -207,7 +207,7 @@ fn update_multipasko(store: &mut DrawStore, game: GameKind) -> Result<usize, Str
 
 fn update_multipasko_html(store: &mut DrawStore, game: GameKind, html: &str) -> Result<usize, String> {
     let cfg = game.config();
-    let mut html = html.replace("&nbsp;", " ").replace("\u{00a0}", " ").replace("\u{202f}", " ");
+    let html = html.replace("&nbsp;", " ").replace("\u{00a0}", " ").replace("\u{202f}", " ");
 
     // tekst bez tagów HTML (znaczniki zamieniane na spacje, by komórki
     // tabeli nie sklejały się ze sobą)
@@ -230,16 +230,13 @@ fn update_multipasko_html(store: &mut DrawStore, game: GameKind, html: &str) -> 
         }
         out
     };
+    // tokeny: liczby oddzielone też przecinkami (format archiwum)
     let toks: Vec<String> = text
-        .split(|c: char| c.is_whitespace() || c == '|' || c == '*')
+        .split(|c: char| c.is_whitespace() || c == '|' || c == '*' || c == ',')
         .filter(|t| !t.is_empty())
         .map(|t| t.trim().to_string())
         .collect();
 
-    let game_word = match game {
-        GameKind::Szybkie600 => "Szybkie",
-        other => other.label().split(' ').next().unwrap_or(""),
-    };
     let is_date = |t: &str| -> bool {
         let p: Vec<&str> = t.split('.').collect();
         p.len() == 3
@@ -253,59 +250,54 @@ fn update_multipasko_html(store: &mut DrawStore, game: GameKind, html: &str) -> 
     let mut added = 0usize;
     let mut i = 0usize;
     while i < toks.len() {
-        // nazwa gry (Keno / Lotto / Kaskada ...) — dla "Szybkie 600" wystarczy "Szybkie"
-        if toks[i].starts_with(game_word) && !game_word.is_empty() {
-            // numer losowania: kolejne tokeny cyfrowe (z separatorami tysięcy),
-            // aż do daty
+        if is_date(&toks[i]) {
+            // wiersz losowania: przed datą 1-3 tokeny cyfrowe (numer losowania
+            // z separatorami tysięcy), po dacie godzina (HH:MM) i liczby
             let mut digits = String::new();
-            let mut j = i + 1;
-            let mut date = String::new();
-            let mut date_idx = 0usize;
-            while j < toks.len() && j < i + 8 {
-                if is_date(&toks[j]) {
-                    date = toks[j].clone();
-                    date_idx = j;
-                    break;
-                } else if is_digits(&toks[j]) && toks[j].len() <= 7 {
-                    digits.push_str(&toks[j]);
-                    j += 1;
+            let mut b = i;
+            while b > 0 && i - b < 4 {
+                let t = &toks[b - 1];
+                if is_digits(t) && t.len() <= 7 {
+                    digits.insert_str(0, t);
+                    b -= 1;
                 } else {
-                    digits.clear();
                     break;
                 }
             }
-            if !date.is_empty() && !digits.is_empty() {
-                if let Ok(no) = digits.parse::<u32>() {
-                    // liczby losowania: po dacie, pomijamy godzinę (HH:MM)
-                    let mut nums: Vec<u8> = Vec::new();
-                    let mut k = date_idx + 1;
-                    while k < toks.len() && nums.len() < cfg.draw_size as usize {
-                        let t = &toks[k];
-                        if t.contains(':') {
-                            k += 1;
-                            continue;
-                        }
-                        if let Ok(n) = t.parse::<u8>() {
-                            if (1..=cfg.max_num).contains(&n) {
-                                nums.push(n);
-                            } else {
-                                nums.clear();
-                                break;
-                            }
-                        } else {
-                            break; // pierwszy nienumeryczny token kończy zestaw
-                        }
+            if digits.is_empty() {
+                i += 1;
+                continue;
+            }
+            if let Ok(no) = digits.parse::<u32>() {
+                let mut nums: Vec<u8> = Vec::new();
+                let mut k = i + 1;
+                while k < toks.len() && nums.len() < cfg.draw_size as usize {
+                    let t = &toks[k];
+                    if t.contains(':') {
+                        // godzina losowania
                         k += 1;
-                    }
-                    if nums.len() == cfg.draw_size as usize {
-                        let len_before = store.len();
-                        store.upsert(Draw::new(no, normalize_date(&date), nums, None));
-                        if store.len() > len_before {
-                            added += 1;
-                        }
-                        i = k;
                         continue;
                     }
+                    if let Ok(n) = t.parse::<u8>() {
+                        if (1..=cfg.max_num).contains(&n) {
+                            nums.push(n);
+                        } else {
+                            nums.clear();
+                            break;
+                        }
+                    } else {
+                        break; // nienumeryczny token kończy zestaw
+                    }
+                    k += 1;
+                }
+                if nums.len() == cfg.draw_size as usize {
+                    let len_before = store.len();
+                    store.upsert(Draw::new(no, normalize_date(&toks[i]), nums, None));
+                    if store.len() > len_before {
+                        added += 1;
+                    }
+                    i = k;
+                    continue;
                 }
             }
         }
@@ -421,18 +413,29 @@ mod tests {
 
     #[test]
     fn multipasko_parser_keno() {
-        // fragment strony multipasko ( tabela ostatnich losowań Keno )
-        let html = r#"<tr><td>Keno&nbsp;&nbsp;1&nbsp;529&nbsp;812</td><td>08.12.2026 &#9200;22:14</td><td><ul><li>02</li><li>03</li><li>05</li><li>13</li><li>16</li><li>18</li><li>28</li><li>33</li><li>41</li><li>48</li><li>53</li><li>54</li><li>56</li><li>57</li><li>59</li><li>62</li><li>64</li><li>67</li><li>68</li><li>70</li></ul></td><td>Mno\u017cnik: x2</td></tr>
-<tr><td>Szybkie 600&nbsp;&nbsp;650&nbsp;989</td><td>08.12.2026 22:16</td><td><ul><li>07</li><li>10</li><li>17</li><li>19</li><li>29</li><li>30</li></ul></td></tr>
-<tr><td>Keno&nbsp;&nbsp;1&nbsp;529&nbsp;811</td><td>08.12.2026 22:10</td><td><ul><li>01</li><li>09</li><li>14</li><li>18</li><li>19</li><li>21</li><li>25</li><li>27</li><li>34</li><li>35</li><li>36</li><li>40</li><li>50</li><li>58</li><li>59</li><li>60</li><li>63</li><li>65</li><li>68</li><li>69</li></ul></td></tr>"#;
+        // format archiwum (wyniki-lotto/keno/555/) i format strony głównej
+        let html = r#"<tr><td><b>1529&nbsp;815</b></td><td>08.12.2026 22:26</td><td>01,03,05,06,11,12,24,29,31,33,35,38,43,45,46,52,57,60,64,67</td></tr>
+<tr><td>Keno&nbsp;&nbsp;1&nbsp;529&nbsp;814</td><td>08.12.2026 22:22</td><td><ul><li>01</li><li>10</li><li>19</li><li>22</li><li>23</li><li>27</li><li>28</li><li>31</li><li>32</li><li>34</li><li>39</li><li>45</li><li>47</li><li>53</li><li>55</li><li>60</li><li>62</li><li>63</li><li>66</li><li>67</li></ul></td><td>Mno\u017cnik: x1</td></tr>
+<tr><td>Szybkie 600&nbsp;&nbsp;650&nbsp;989</td><td>08.12.2026 22:16</td><td><ul><li>07</li><li>10</li><li>17</li><li>19</li><li>29</li><li>30</li></ul></td></tr>"#;
         let mut st = DrawStore::new(GameKind::Keno);
         let n = update_multipasko_html(&mut st, GameKind::Keno, html).unwrap();
-        assert_eq!(n, 2);
-        assert_eq!(st.draws[0].no, 1529811);
-        assert_eq!(st.draws[1].no, 1529812);
+        assert_eq!(n, 2); // 2 losowania Keno (wiersz Szybkie 600 ma tylko 6 liczb)
+        assert_eq!(st.draws[0].no, 1529814);
+        assert_eq!(st.draws[1].no, 1529815);
         assert_eq!(st.draws[1].numbers.len(), 20);
-        assert!(st.draws[1].contains(2) && st.draws[1].contains(70));
+        assert!(st.draws[1].contains(1) && st.draws[1].contains(67));
         assert_eq!(st.draws[1].date, "2026-12-08");
+    }
+
+    #[test]
+    fn multipasko_parser_szybkie600() {
+        let html = r#"<tr><td><b>650&nbsp;989</b></td><td>08.12.2026 22:16</td><td>07,10,17,19,29,30</td></tr>
+<tr><td><b>1529&nbsp;815</b></td><td>08.12.2026 22:26</td><td>01,03,05,06,11,12,24,29,31,33,35,38,43,45,46,52,57,60,64,67</td></tr>"#;
+        let mut st = DrawStore::new(GameKind::Szybkie600);
+        let n = update_multipasko_html(&mut st, GameKind::Szybkie600, html).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(st.draws[0].no, 650989);
+        assert_eq!(st.draws[0].numbers, vec![7, 10, 17, 19, 29, 30]);
     }
 
     #[test]
