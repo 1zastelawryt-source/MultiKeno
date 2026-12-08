@@ -13,30 +13,31 @@ pub fn show_menu(ui: &mut Ui, screen: &mut Screen, state: &mut crate::state::App
             ui.label(RichText::new("analiza wyników gier liczbowych").size(11.0).color(Color32::from_gray(180)));
         });
     });
-    ui.add_space(6.0);
 
-    // 25 przycisków analiz: siatka 5 x 5 rozciągnięta na CAŁE dostępne pole
     let avail = ui.available_size();
-    let gap = 8.0;
-    // rezerwacja na rząd Kalkulatory/Losowania/MultiPairs..., KONIEC i odstępy
-    let reserve = 110.0;
-    let btn_w = ((avail.x - 4.0 * gap - 4.0).max(240.0)) / 5.0;
-    let btn_h = ((avail.y - reserve).max(140.0)) / 5.0;
+    // wysokość zarezerwowana na nagłówek, rząd dolny i KONIEC
+    let reserve = 96.0;
+    let grid_h = (avail.y - reserve).max(150.0);
+    let row_h = grid_h / 5.0;
 
     let btn_fill = Color32::from_rgb(45, 45, 45);
+
+    // 25 przycisków: 5 wierszy x 5 równych kolumn wypełniających całe pole
     for row in 0..5 {
-        ui.horizontal(|ui| {
-            for col in 0..5 {
+        ui.add_space(2.0);
+        ui.columns(5, |cols| {
+            for (col, cui) in cols.iter_mut().enumerate() {
                 let n = row * 5 + col + 1;
                 let label = format!("Analiza {:02}", n);
-                if ui
+                let size = cui.available_size();
+                if cui
                     .add(
                         egui::Button::new(
                             RichText::new(label).strong().color(Color32::from_rgb(255, 220, 90)),
                         )
                         .fill(btn_fill)
                         .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(90, 90, 90)))
-                        .min_size(egui::vec2(btn_w, btn_h)),
+                        .min_size(egui::vec2(size.x, row_h)),
                     )
                     .on_hover_text(crate::ui::analyses::title(n as u8))
                     .clicked()
@@ -46,31 +47,35 @@ pub fn show_menu(ui: &mut Ui, screen: &mut Screen, state: &mut crate::state::App
             }
         });
     }
-    ui.add_space(8.0);
+    ui.add_space(4.0);
 
-    // rząd: Kalkulatory | Losowania | MultiPairs... — też rozciągnięty
-    let row_w = (avail.x - 2.0 * gap - 4.0).max(240.0) / 3.0;
-    ui.horizontal(|ui| {
-        let mk = |ui: &mut Ui, label: &str| -> bool {
-            ui.add(
-                egui::Button::new(RichText::new(label).strong().color(Color32::from_rgb(255, 220, 90)))
-                    .fill(btn_fill)
-                    .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(90, 90, 90)))
-                    .min_size(egui::vec2(row_w, 30.0)),
-            )
-            .clicked()
-        };
-        if mk(ui, "Kalkulatory") {
-            *screen = Screen::Kalkulatory;
-        }
-        if mk(ui, "Losowania") {
-            *screen = Screen::Losowania;
-        }
-        if mk(ui, "MultiPairs...") {
-            state.show_about = !state.show_about;
+    // rząd: Kalkulatory | Losowania | MultiPairs... — 3 równe kolumny
+    ui.columns(3, |cols| {
+        let items = ["Kalkulatory", "Losowania", "MultiPairs..."];
+        let actions = [
+            Some(Screen::Kalkulatory),
+            Some(Screen::Losowania),
+            None,
+        ];
+        for (i, cui) in cols.iter_mut().enumerate() {
+            let size = cui.available_size();
+            if cui
+                .add(
+                    egui::Button::new(RichText::new(items[i]).strong().color(Color32::from_rgb(255, 220, 90)))
+                        .fill(btn_fill)
+                        .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(90, 90, 90)))
+                        .min_size(egui::vec2(size.x, 28.0)),
+                )
+                .clicked()
+            {
+                match &actions[i] {
+                    Some(scr) => *screen = scr.clone(),
+                    None => state.show_about = !state.show_about,
+                }
+            }
         }
     });
-    ui.add_space(10.0);
+    ui.add_space(8.0);
 
     // czerwony KONIEC — prawy dolny róg (jak w oryginale)
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
@@ -79,7 +84,7 @@ pub fn show_menu(ui: &mut Ui, screen: &mut Screen, state: &mut crate::state::App
                 egui::Button::new(RichText::new("KONIEC").strong().color(Color32::WHITE))
                     .fill(Color32::from_rgb(190, 0, 0))
                     .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgb(255, 90, 90)))
-                    .min_size(egui::vec2(116.0, 30.0)),
+                    .min_size(egui::vec2(116.0, 28.0)),
             )
             .clicked()
         {
