@@ -24,6 +24,13 @@ pub struct App {
     screen: Screen,
     aui: ui::AnalysisUI,
     theme_set: bool,
+    fetch: Option<job::Job<FetchMsg>>,
+    fetched_once: bool,
+}
+
+enum FetchMsg {
+    Done(String, mp_core::DrawStore, usize),
+    Fail(String),
 }
 
 impl Default for App {
@@ -33,6 +40,8 @@ impl Default for App {
             screen: Screen::Menu,
             aui: ui::AnalysisUI::new(),
             theme_set: false,
+            fetch: None,
+            fetched_once: false,
         }
     }
 }
@@ -89,7 +98,7 @@ impl eframe::App for App {
                 if self.aui.has_job() {
                     ui.spinner();
                 }
-                ui.label(egui::RichText::new(format!("v1.4  {}", self.state.status)).small().color(egui::Color32::from_gray(160)));
+                ui.label(egui::RichText::new(format!("v1.5  {}", self.state.status)).small().color(egui::Color32::from_gray(160)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
                         egui::RichText::new(format!("MultiPairs @ {} ({}/{})", self.state.game.label(),
@@ -110,6 +119,41 @@ impl eframe::App for App {
             }
         });
 
+        // AUTOMATYCZNE pobieranie bazy przy starcie (jak wbudowana baza
+        // w oryginalnym programie) — bez tego analizy nie mają danych
+        if self.fetch.is_none() && !self.fetched_once && self.state.store().is_empty() {
+            self.fetched_once = true;
+            let st = self.state.store().clone();
+            let g = self.state.game;
+            self.state.status = "Pobieram wyniki z internetu... (pierwsze uruchomienie)".into();
+            self.fetch = Some(job::Job::spawn(move || {
+                let mut st = st;
+                match mp_core::import::update_from_web(&mut st, g) {
+                    Ok(n) => FetchMsg::Done(g.label().to_string(), st, n),
+                    Err(e) => FetchMsg::Fail(e),
+                }
+            }));
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
+        if let Some(j) = &self.fetch {
+            if let Some(msg) = j.poll() {
+                match msg {
+                    FetchMsg::Done(label, st, n) => {
+                        self.state.stores.insert(label, st);
+                        self.state.status = format!("Pobrano {} losowań — można liczyć analizy.", n);
+                        self.state.save();
+                    }
+                    FetchMsg::Fail(e) => {
+                        self.state.status = format!("Pobieranie nieudane: {} — użyj Losowania → Aktualizuj z internetu", e);
+                    }
+                }
+                self.fetch = None;
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+            }
+        }
+
         if self.aui.poll_result() {
             self.state.status = "Obliczenia zakończone.".into();
             ctx.request_repaint();
@@ -123,7 +167,7 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([900.0, 500.0])
             .with_min_inner_size([640.0, 420.0])
-            .with_title("MultiPairs v1.4"),
+            .with_title("MultiPairs v1.5"),
         ..Default::default()
     };
     eframe::run_native("MultiPairs", opts, Box::new(|cc| {
