@@ -56,14 +56,17 @@ pub fn show_menu(ui: &mut Ui, screen: &mut Screen, state: &mut crate::state::App
         }
     });
     ui.add_space(24.0);
-    if ui
-        .add(
-            egui::Button::new(RichText::new("KONIEC").strong().color(Color32::WHITE))
-                .fill(Color32::from_rgb(170, 0, 0))
-                .min_size(egui::vec2(120.0, 34.0)),
-        )
-        .clicked()
-    {
-        std::process::exit(0);
-    }
+    // KONIEC — czerwony, prawy dolny róg (jak w oryginale)
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
+        if ui
+            .add(
+                egui::Button::new(RichText::new("KONIEC").strong().color(Color32::WHITE))
+                    .fill(Color32::from_rgb(190, 0, 0))
+                    .min_size(egui::vec2(130.0, 38.0)),
+            )
+            .clicked()
+        {
+            std::process::exit(0);
+        }
+    });
 }

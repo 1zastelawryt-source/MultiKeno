@@ -23,6 +23,7 @@ pub struct App {
     state: AppState,
     screen: Screen,
     aui: ui::AnalysisUI,
+    theme_set: bool,
 }
 
 impl Default for App {
@@ -31,6 +32,7 @@ impl Default for App {
             state: AppState::new(),
             screen: Screen::Menu,
             aui: ui::AnalysisUI::new(),
+            theme_set: false,
         }
     }
 }
@@ -44,6 +46,24 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // ciemny motyw jak w oryginalnym MultiPairs (czarne tło, żółte akcenty)
+        if !self.theme_set {
+            self.theme_set = true;
+            let mut v = egui::Visuals::dark();
+            v.panel_fill = egui::Color32::BLACK;
+            v.window_fill = egui::Color32::BLACK;
+            v.extreme_bg_color = egui::Color32::from_rgb(12, 12, 12);
+            v.code_bg_color = egui::Color32::from_rgb(18, 18, 18);
+            v.faint_bg_color = egui::Color32::from_rgb(20, 20, 20);
+            v.hyperlink_color = egui::Color32::from_rgb(255, 200, 0);
+            v.widgets.inactive.bg_fill = egui::Color32::from_rgb(35, 35, 35);
+            v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(235, 235, 235));
+            v.widgets.hovered.bg_fill = egui::Color32::from_rgb(60, 60, 60);
+            v.widgets.active.bg_fill = egui::Color32::from_rgb(90, 80, 0);
+            v.widgets.open.bg_fill = egui::Color32::from_rgb(45, 45, 45);
+            v.selection.bg_fill = egui::Color32::from_rgb(120, 100, 0);
+            ctx.set_visuals(v);
+        }
         // odpytywanie zadań w tle — jeśli trwa obliczenie, odświeżaj UI
         let running = self.aui.has_job();
         if running {
@@ -79,13 +99,18 @@ impl eframe::App for App {
 
         egui::TopBottomPanel::bottom("bottom").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(&self.state.status).small());
                 if self.aui.has_job() {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.spinner();
-                        ui.label("Obliczanie...");
-                    });
+                    ui.spinner();
                 }
+                ui.label(egui::RichText::new(&self.state.status).small().color(egui::Color32::from_gray(160)));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        egui::RichText::new(format!("MultiPairs @ {} ({}/{})", self.state.game.label(),
+                            self.state.store().config().draw_size, self.state.store().config().max_num))
+                            .strong()
+                            .color(egui::Color32::from_rgb(255, 200, 0)),
+                    );
+                });
             });
         });
 
