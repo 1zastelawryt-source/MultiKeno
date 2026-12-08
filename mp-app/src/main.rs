@@ -89,7 +89,7 @@ impl eframe::App for App {
                 if self.aui.has_job() {
                     ui.spinner();
                 }
-                ui.label(egui::RichText::new(format!("v1.1  {}", self.state.status)).small().color(egui::Color32::from_gray(160)));
+                ui.label(egui::RichText::new(format!("v1.2  {}", self.state.status)).small().color(egui::Color32::from_gray(160)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
                         egui::RichText::new(format!("MultiPairs @ {} ({}/{})", self.state.game.label(),
