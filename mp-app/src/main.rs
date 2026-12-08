@@ -121,8 +121,8 @@ fn main() -> eframe::Result {
     let _ = rayon::ThreadPoolBuilder::new().num_threads(num_cpus()).build_global();
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([900.0, 640.0])
-            .with_min_inner_size([700.0, 520.0])
+            .with_inner_size([900.0, 500.0])
+            .with_min_inner_size([640.0, 420.0])
             .with_title("MultiPairs — analiza wyników gier liczbowych"),
         ..Default::default()
     };
