@@ -49,20 +49,7 @@ impl eframe::App for App {
         // ciemny motyw jak w oryginalnym MultiPairs (czarne tło, żółte akcenty)
         if !self.theme_set {
             self.theme_set = true;
-            let mut v = egui::Visuals::dark();
-            v.panel_fill = egui::Color32::BLACK;
-            v.window_fill = egui::Color32::BLACK;
-            v.extreme_bg_color = egui::Color32::from_rgb(12, 12, 12);
-            v.code_bg_color = egui::Color32::from_rgb(18, 18, 18);
-            v.faint_bg_color = egui::Color32::from_rgb(20, 20, 20);
-            v.hyperlink_color = egui::Color32::from_rgb(255, 200, 0);
-            v.widgets.inactive.bg_fill = egui::Color32::from_rgb(35, 35, 35);
-            v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(235, 235, 235));
-            v.widgets.hovered.bg_fill = egui::Color32::from_rgb(60, 60, 60);
-            v.widgets.active.bg_fill = egui::Color32::from_rgb(90, 80, 0);
-            v.widgets.open.bg_fill = egui::Color32::from_rgb(45, 45, 45);
-            v.selection.bg_fill = egui::Color32::from_rgb(120, 100, 0);
-            ctx.set_visuals(v);
+            ctx.set_visuals(dark_visuals());
         }
         // odpytywanie zadań w tle — jeśli trwa obliczenie, odświeżaj UI
         let running = self.aui.has_job();
@@ -102,7 +89,7 @@ impl eframe::App for App {
                 if self.aui.has_job() {
                     ui.spinner();
                 }
-                ui.label(egui::RichText::new(&self.state.status).small().color(egui::Color32::from_gray(160)));
+                ui.label(egui::RichText::new(format!("v1.1  {}", self.state.status)).small().color(egui::Color32::from_gray(160)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
                         egui::RichText::new(format!("MultiPairs @ {} ({}/{})", self.state.game.label(),
@@ -139,7 +126,29 @@ fn main() -> eframe::Result {
             .with_title("MultiPairs — analiza wyników gier liczbowych"),
         ..Default::default()
     };
-    eframe::run_native("MultiPairs", opts, Box::new(|_| Ok(Box::new(App::default()))))
+    eframe::run_native("MultiPairs", opts, Box::new(|cc| {
+        let v = dark_visuals();
+        cc.egui_ctx.set_visuals(v);
+        Ok(Box::new(App::default()))
+    }))
+}
+
+/// Ciemny motyw jak w oryginalnym MultiPairs (czarne tło, żółte akcenty).
+fn dark_visuals() -> egui::Visuals {
+    let mut v = egui::Visuals::dark();
+    v.panel_fill = egui::Color32::BLACK;
+    v.window_fill = egui::Color32::BLACK;
+    v.extreme_bg_color = egui::Color32::from_rgb(12, 12, 12);
+    v.code_bg_color = egui::Color32::from_rgb(18, 18, 18);
+    v.faint_bg_color = egui::Color32::from_rgb(20, 20, 20);
+    v.hyperlink_color = egui::Color32::from_rgb(255, 200, 0);
+    v.widgets.inactive.bg_fill = egui::Color32::from_rgb(35, 35, 35);
+    v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(235, 235, 235));
+    v.widgets.hovered.bg_fill = egui::Color32::from_rgb(60, 60, 60);
+    v.widgets.active.bg_fill = egui::Color32::from_rgb(90, 80, 0);
+    v.widgets.open.bg_fill = egui::Color32::from_rgb(45, 45, 45);
+    v.selection.bg_fill = egui::Color32::from_rgb(120, 100, 0);
+    v
 }
 
 fn num_cpus() -> usize {
